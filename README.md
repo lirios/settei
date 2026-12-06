@@ -1,0 +1,155 @@
+# Settei
+
+Schema-based settings for Qt 6 applications, written in Rust, with a QML module
+(`Liri.Settei 1.0`) in which every key of a schema is a QML property.
+
+Settei started as a replacement for GLib's `GSettings` and borrows its schema
+language and its use of dconf, but it is an independent project. It is **not
+compatible with GLib**: it has its own API, environment variables, compiled
+schema format and schema search path, and it supports only a subset of the
+schema language.
+
+## Requirements
+
+- Qt 6.5 or newer, Rust 1.92 or newer, CMake 3.22 or newer
+- Linux: dconf (`dconf-service`) to store settings
+
+## Build and test
+
+```sh
+cargo build                 # library, rust-compile-schemas and the C++ bridge
+cargo test                  # unit and integration tests
+
+cmake -S . -B build -G Ninja
+cmake --build build         # the QML module, under build/qml
+ctest --test-dir build --output-on-failure
+cmake --build build --target run-example
+```
+
+Set `QMAKE` if cargo should use a Qt other than the `qmake6` on `PATH`.
+
+Both builds fail if a schema or override in `examples/qmlapp/schemas` is invalid, or if a
+`Settings` block under `examples/qmlapp/qml` names an unknown schema or declares
+properties.
+
+The dconf tests start a private session bus and never touch your settings. They
+are skipped when dbus-daemon or dconf is missing.
+
+## QML
+
+```qml
+import Liri.Settei 1.0
+
+Settings {
+    id: settings
+    schema: "org.example.desktop.interface"
+    locale: "it_IT"                  // optional; defaults to the system's
+}
+
+Text {
+    font.pixelSize: settings.cursorSize       // key "cursor-size"
+}
+```
+
+- Every key is a property, named in camelCase, holding the stored value or the
+  schema default for the locale. Loading writes nothing.
+- Assignments are validated and stored. A rejected one logs a warning and the
+  property reverts.
+- **No properties can be declared inside `Settings`**; Qt rejects them. Put
+  derived values on another object. For the same reason there are no
+  `onCursorSizeChanged:` handlers inside the element: use
+  `Connections { target: settings; function onCursorSizeChanged() {} }`.
+- `onValueChanged: (key, value) => {}` reports assignments, rejected ones
+  included, with the property name. `onSettingsChanged` reports changes made by
+  other programs or by `reset()`, which arrive on the GUI thread.
+- `schema` can be set only once. Use a string literal: bindings evaluated before
+  the schema is known do not find the properties.
+- A key whose property name is already a member of `Settings` (such as `schema`,
+  `locale` or `reset`) is skipped with a warning.
+- `reset(key)` removes the user value. `summary(key)` and `description(key)`
+  are plain functions: read `locale` in a binding that must follow it.
+
+| GVariant       | JavaScript value |
+|----------------|------------------|
+| `b`            | boolean          |
+| `i u x t d`    | number           |
+| `s`, enums     | string           |
+| `as`           | array of strings |
+
+QML numbers are doubles, so `x` and `t` values beyond 2^53 are rounded when
+read. They are not written back unless QML assigns a different value.
+
+The build-time check reads only what is written inside `Settings { }` blocks.
+It does not check how the properties are used elsewhere.
+
+## Compiling schemas
+
+```sh
+cargo install --path .
+settei-compile-schemas [--targetdir DIR] [--strict] [--dry-run] [--qml-dir DIR] SCHEMA_DIR
+```
+
+Without `--strict`, an invalid file or override entry is skipped with a warning.
+
+At run time `settei-schemas.compiled` is looked for in `SETTEI_SCHEMA_DIR`, then
+in `settei/schemas` under the user and system data directories, with the
+schemas built into the library as the fallback. The compiler refuses to
+overwrite a file that was not written by Settei.
+
+## Schema support
+
+Types `b i u x t d s as`, `<enum>`, `<range>`, `<choices>`, `xml:lang` on
+`<summary>`, `<description>` and `<default>` (exact locale, then language, then
+untagged), and `.settei.override` files applied in name order. An override
+replaces the default for every locale.
+
+Not supported: other types, `<flags>`, relocatable schemas, `extends`,
+`list-of`, `<child>`, `<aliases>`, desktop-specific overrides and gettext
+translation (`gettext-domain` and `l10n` are ignored).
+
+## Storage
+
+| Platform | Location | External changes |
+|----------|----------|------------------|
+| Linux    | dconf, user database | `ca.desrt.dconf.Writer.Notify` |
+| Windows  | `HKCU\Software\<Organization>\<Application>\<path>` | `RegNotifyChangeKeyValue` |
+| macOS    | `~/Library/Preferences/<schema id>.plist` | file watcher |
+
+`SETTEI_BACKEND=memory` selects a non-persistent backend.
+
+- **Linux**: dconf's D-Bus writer has no read method, so values are read from
+  `$XDG_CONFIG_HOME/dconf/user`. `DCONF_PROFILE`, system databases and locks
+  are ignored. Writes are synchronous D-Bus calls on the calling thread.
+- **Windows**: the keys are those of `QSettings`, with the schema path as a
+  subkey. The organization is `QCoreApplication::organizationName()`, or
+  `organizationDomain()` if that is empty; the application is
+  `applicationName()`. Values are read from
+  `HKCU\Software\<Organization>\<Application>`, then
+  `HKCU\Software\<Organization>\OrganizationDefaults`, then the same two
+  under `HKLM`; writes and change notifications use the first only. Without an
+  organization nothing is stored, as with `QSettings`. `x`, `t` and `d` are
+  stored as `REG_SZ`. A list containing an empty string cannot be stored.
+- **macOS**: files are accessed directly rather than through `CFPreferences`,
+  so `cfprefsd` caching may interfere with `defaults`.
+
+## Dependencies to watch
+
+- `bincode` 2.0.1 is the last functional release; the project is unmaintained.
+- `zbus` is held at 5.x because 6 removed the blocking API.
+- zvariant's GVariant support is deprecated in favour of `zgvariant`.
+
+## Inside the Liri superbuild
+
+The top-level `CMakeLists.txt` adds every subdirectory that has one, so this
+module is built with the rest. To leave it out, list the wanted subprojects in
+`LIRI_BUILD_SUBPROJECTS`.
+
+## License
+
+Settei is licensed under [GPL-3.0-or-later](LICENSES/GPL-3.0-or-later.txt).
+Build files, `README.md` and other trivial files are dedicated to the public
+domain under [CC0-1.0](LICENSES/CC0-1.0.txt). SPDX headers and
+[REUSE.toml](REUSE.toml) record per-file licensing and attribution.
+
+Run `reuse lint` to check licensing metadata locally. The REUSE workflow runs
+the same check on every push and pull request.

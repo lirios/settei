@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SPDX-FileCopyrightText: 2026 Pier Luigi Fiorini
+  SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<schemalist>
+  <enum id="org.example.desktop.ColorScheme">
+    <value nick="default" value="0"/>
+    <value nick="prefer-dark" value="1"/>
+    <value nick="prefer-light" value="2"/>
+  </enum>
+
+  <schema id="org.example.desktop.interface" path="/org/example/desktop/interface/">
+    <key name="color-scheme" enum="org.example.desktop.ColorScheme">
+      <default>'default'</default>
+      <summary>Color scheme</summary>
+      <summary xml:lang="it">Schema di colori</summary>
+      <summary xml:lang="fr">Jeu de couleurs</summary>
+      <description>Preferred appearance of applications</description>
+      <description xml:lang="it">Aspetto preferito per le applicazioni</description>
+      <description xml:lang="fr">Apparence préférée des applications</description>
+    </key>
+
+    <key name="accent-color" type="s">
+      <default>'blue'</default>
+      <summary>Accent color</summary>
+      <summary xml:lang="it">Colore di risalto</summary>
+      <summary xml:lang="fr">Couleur d'accentuation</summary>
+      <description>Color used to highlight controls</description>
+      <description xml:lang="it">Colore usato per evidenziare i controlli</description>
+      <description xml:lang="fr">Couleur utilisée pour les contrôles actifs</description>
+      <choices>
+        <choice value="blue"/>
+        <choice value="green"/>
+        <choice value="orange"/>
+        <choice value="purple"/>
+      </choices>
+    </key>
+
+    <key name="clock-show-seconds" type="b">
+      <default>false</default>
+      <summary>Show seconds in the clock</summary>
+      <summary xml:lang="it">Mostra i secondi nell'orologio</summary>
+      <summary xml:lang="fr">Afficher les secondes</summary>
+      <description>Whether the panel clock includes seconds</description>
+      <description xml:lang="it">Se l'orologio del pannello include i secondi</description>
+      <description xml:lang="fr">Inclure les secondes dans l'horloge du tableau de bord</description>
+    </key>
+
+    <key name="cursor-size" type="i">
+      <default>24</default>
+      <summary>Cursor size</summary>
+      <summary xml:lang="it">Dimensione del puntatore</summary>
+      <summary xml:lang="fr">Taille du pointeur</summary>
+      <description>Size of the mouse cursor in pixels</description>
+      <description xml:lang="it">Dimensione del puntatore del mouse in pixel</description>
+      <description xml:lang="fr">Taille du pointeur de la souris en pixels</description>
+      <range min="16" max="96"/>
+    </key>
+
+    <key name="text-scaling-factor" type="d">
+      <default>1.0</default>
+      <summary>Text scaling factor</summary>
+      <summary xml:lang="it">Fattore di scala del testo</summary>
+      <summary xml:lang="fr">Facteur d'agrandissement du texte</summary>
+      <description>Factor applied to all font sizes</description>
+      <description xml:lang="it">Fattore applicato a tutte le dimensioni dei caratteri</description>
+      <description xml:lang="fr">Facteur appliqué à toutes les tailles de police</description>
+      <range min="0.5" max="3.0"/>
+    </key>
+
+    <key name="font-name" type="s">
+      <default>'Sans 11'</default>
+      <summary>Interface font</summary>
+      <summary xml:lang="it">Carattere dell'interfaccia</summary>
+      <summary xml:lang="fr">Police de l'interface</summary>
+      <description>Default font of the user interface</description>
+      <description xml:lang="it">Carattere predefinito dell'interfaccia utente</description>
+      <description xml:lang="fr">Police par défaut de l'interface</description>
+    </key>
+
+    <key name="greeting" type="s">
+      <default>'Welcome'</default>
+      <default xml:lang="it">'Benvenuto'</default>
+      <default xml:lang="fr">'Bienvenue'</default>
+      <summary>Greeting</summary>
+      <summary xml:lang="it">Saluto</summary>
+      <summary xml:lang="fr">Message d'accueil</summary>
+      <description>Message shown after login; its default is localized</description>
+      <description xml:lang="it">Messaggio mostrato dopo l'accesso, con valore predefinito localizzato</description>
+      <description xml:lang="fr">Message affiché à la connexion, à valeur par défaut traduite</description>
+    </key>
+
+    <key name="favorite-apps" type="as">
+      <default>['org.example.Files', 'org.example.Terminal']</default>
+      <summary>Favorite applications</summary>
+      <summary xml:lang="it">Applicazioni preferite</summary>
+      <summary xml:lang="fr">Applications favorites</summary>
+      <description>Applications pinned to the launcher</description>
+      <description xml:lang="it">Applicazioni fissate nel lanciatore</description>
+      <description xml:lang="fr">Applications épinglées au lanceur</description>
+    </key>
+
+    <key name="idle-delay" type="u">
+      <default>uint32 300</default>
+      <summary>Idle delay</summary>
+      <summary xml:lang="it">Ritardo di inattività</summary>
+      <summary xml:lang="fr">Délai d'inactivité</summary>
+      <description>Seconds before the session is considered idle</description>
+      <description xml:lang="it">Secondi prima che la sessione sia considerata inattiva</description>
+      <description xml:lang="fr">Secondes avant que la session soit considérée inactive</description>
+      <range max="3600"/>
+    </key>
+
+    <key name="launch-count" type="t">
+      <default>uint64 0</default>
+      <summary>Launch count</summary>
+      <summary xml:lang="it">Numero di avvii</summary>
+      <summary xml:lang="fr">Nombre de lancements</summary>
+      <description>How many times the demo has been started</description>
+      <description xml:lang="it">Quante volte è stata avviata la dimostrazione</description>
+      <description xml:lang="fr">Nombre de démarrages de la démonstration</description>
+    </key>
+
+    <key name="last-login" type="x">
+      <default>int64 0</default>
+      <summary>Last login</summary>
+      <summary xml:lang="it">Ultimo accesso</summary>
+      <summary xml:lang="fr">Dernière connexion</summary>
+      <description>Unix time of the last login, in seconds</description>
+      <description xml:lang="it">Ora Unix dell'ultimo accesso, in secondi</description>
+      <description xml:lang="fr">Heure Unix de la dernière connexion, en secondes</description>
+    </key>
+  </schema>
+</schemalist>
