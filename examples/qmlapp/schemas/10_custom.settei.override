@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Pier Luigi Fiorini
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Vendor defaults. Files are applied in name order; later ones win.
+[org.example.desktop.interface]
+accent-color='purple'
+cursor-size=32
