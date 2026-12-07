@@ -3,8 +3,9 @@
 
 //! A Settings replacement, and the bridge that exposes it to Qt.
 //!
-//! The C++ side is `src/imports/settei.{h,cpp}`. Values cross the bridge as JSON
-//! text, with the key's type signature telling C++ how to interpret them.
+//! The C++ side is `src/imports/settei.{h,cpp}`. Values cross the bridge as an opaque
+//! [`Value`], which C++ turns into and builds from a `QVariant` through the
+//! typed functions below.
 
 pub mod backends;
 pub mod engine;
@@ -17,10 +18,23 @@ use std::sync::Arc;
 use backends::Watch;
 use cxx::UniquePtr;
 use engine::{EngineError, SettingsEngine};
-use value::Value;
+use value::{Value, ValueType};
 
 #[cxx::bridge(namespace = "settei_bridge")]
 mod ffi {
+    /// A key's type, which decides the `QVariant` type C++ uses.
+    enum ValueKind {
+        Bool,
+        Int32,
+        Uint32,
+        Int64,
+        Uint64,
+        Double,
+        String,
+        StringList,
+        Color,
+    }
+
     unsafe extern "C++" {
         include!("settei.h");
 
@@ -31,6 +45,28 @@ mod ffi {
 
     extern "Rust" {
         type Engine;
+        type Value;
+
+        // Each accessor is for the kinds its name says, and returns a zero
+        // value for any other.
+        fn value_kind(value: &Value) -> ValueKind;
+        fn value_bool(value: &Value) -> bool;
+        fn value_int(value: &Value) -> i64;
+        fn value_uint(value: &Value) -> u64;
+        fn value_double(value: &Value) -> f64;
+        /// For strings and colors.
+        fn value_string(value: &Value) -> &str;
+        fn value_strings(value: &Value) -> Vec<String>;
+
+        fn new_bool(v: bool) -> Box<Value>;
+        /// Fails if `v` does not fit the integer `kind`.
+        fn new_int(kind: ValueKind, v: i64) -> Result<Box<Value>>;
+        fn new_uint(kind: ValueKind, v: u64) -> Result<Box<Value>>;
+        fn new_double(v: f64) -> Box<Value>;
+        fn new_string(v: &str) -> Box<Value>;
+        fn new_color(v: &str) -> Box<Value>;
+        fn new_strings(v: Vec<String>) -> Box<Value>;
+        fn kind_name(kind: ValueKind) -> String;
 
         fn set_application(organization: &str, name: &str);
         fn engine_default_locale() -> String;
@@ -39,9 +75,9 @@ mod ffi {
         fn engine_resolve_key(engine: &Engine, name: &str) -> String;
         fn engine_keys(engine: &Engine) -> Vec<String>;
         fn engine_property_name(engine: &Engine, key: &str) -> String;
-        fn engine_key_type(engine: &Engine, key: &str) -> Result<String>;
-        fn engine_get_json(engine: &Engine, key: &str) -> Result<String>;
-        fn engine_set_json(engine: &Engine, key: &str, json: &str) -> Result<()>;
+        fn engine_key_type(engine: &Engine, key: &str) -> Result<ValueKind>;
+        fn engine_get(engine: &Engine, key: &str) -> Result<Box<Value>>;
+        fn engine_set(engine: &Engine, key: &str, value: &Value) -> Result<()>;
         fn engine_reset(engine: &Engine, key: &str) -> Result<()>;
         fn engine_summary(engine: &Engine, key: &str) -> String;
         fn engine_description(engine: &Engine, key: &str) -> String;
@@ -59,6 +95,122 @@ unsafe impl Sync for ffi::ChangeListener {}
 pub struct Engine {
     settings: SettingsEngine,
     watch: Option<Watch>,
+}
+
+fn kind_of(ty: ValueType) -> ffi::ValueKind {
+    use ffi::ValueKind as Kind;
+
+    match ty {
+        ValueType::Bool => Kind::Bool,
+        ValueType::Int32 => Kind::Int32,
+        ValueType::Uint32 => Kind::Uint32,
+        ValueType::Int64 => Kind::Int64,
+        ValueType::Uint64 => Kind::Uint64,
+        ValueType::Double => Kind::Double,
+        ValueType::String => Kind::String,
+        ValueType::StringArray => Kind::StringList,
+        ValueType::Color => Kind::Color,
+    }
+}
+
+fn type_of(kind: ffi::ValueKind) -> Option<ValueType> {
+    [
+        ValueType::Bool,
+        ValueType::Int32,
+        ValueType::Uint32,
+        ValueType::Int64,
+        ValueType::Uint64,
+        ValueType::Double,
+        ValueType::String,
+        ValueType::StringArray,
+        ValueType::Color,
+    ]
+    .into_iter()
+    .find(|&ty| kind_of(ty) == kind)
+}
+
+fn kind_name(kind: ffi::ValueKind) -> String {
+    type_of(kind).map_or("unknown", ValueType::name).to_owned()
+}
+
+fn value_kind(value: &Value) -> ffi::ValueKind {
+    kind_of(value.value_type())
+}
+
+fn value_bool(value: &Value) -> bool {
+    matches!(value, Value::Bool(true))
+}
+
+fn value_int(value: &Value) -> i64 {
+    match value {
+        Value::Int32(v) => i64::from(*v),
+        Value::Int64(v) => *v,
+        _ => 0,
+    }
+}
+
+fn value_uint(value: &Value) -> u64 {
+    match value {
+        Value::Uint32(v) => u64::from(*v),
+        Value::Uint64(v) => *v,
+        _ => 0,
+    }
+}
+
+fn value_double(value: &Value) -> f64 {
+    match value {
+        Value::Double(v) => *v,
+        _ => 0.0,
+    }
+}
+
+fn value_string(value: &Value) -> &str {
+    match value {
+        Value::String(v) | Value::Color(v) => v,
+        _ => "",
+    }
+}
+
+fn value_strings(value: &Value) -> Vec<String> {
+    match value {
+        Value::StringArray(v) => v.clone(),
+        _ => Vec::new(),
+    }
+}
+
+fn new_bool(v: bool) -> Box<Value> {
+    Box::new(Value::Bool(v))
+}
+
+fn new_integer(kind: ffi::ValueKind, n: i128) -> Result<Box<Value>, String> {
+    type_of(kind)
+        .and_then(|ty| Value::from_integer(ty, n))
+        .map(Box::new)
+        .ok_or_else(|| format!("{n} is not a valid {}", kind_name(kind)))
+}
+
+fn new_int(kind: ffi::ValueKind, v: i64) -> Result<Box<Value>, String> {
+    new_integer(kind, v.into())
+}
+
+fn new_uint(kind: ffi::ValueKind, v: u64) -> Result<Box<Value>, String> {
+    new_integer(kind, v.into())
+}
+
+fn new_double(v: f64) -> Box<Value> {
+    Box::new(Value::Double(v))
+}
+
+fn new_string(v: &str) -> Box<Value> {
+    Box::new(Value::String(v.to_owned()))
+}
+
+fn new_color(v: &str) -> Box<Value> {
+    Box::new(Value::Color(v.to_owned()))
+}
+
+fn new_strings(v: Vec<String>) -> Box<Value> {
+    Box::new(Value::StringArray(v))
 }
 
 fn set_application(organization: &str, name: &str) {
@@ -99,21 +251,16 @@ fn engine_property_name(_engine: &Engine, key: &str) -> String {
     schema::qml_name_for_key(key)
 }
 
-fn engine_key_type(engine: &Engine, key: &str) -> Result<String, EngineError> {
-    Ok(engine.settings.key(key)?.value_type.signature().to_owned())
+fn engine_key_type(engine: &Engine, key: &str) -> Result<ffi::ValueKind, EngineError> {
+    Ok(kind_of(engine.settings.key(key)?.value_type))
 }
 
-fn engine_get_json(engine: &Engine, key: &str) -> Result<String, EngineError> {
-    Ok(engine.settings.get(key)?.to_json())
+fn engine_get(engine: &Engine, key: &str) -> Result<Box<Value>, EngineError> {
+    Ok(Box::new(engine.settings.get(key)?))
 }
 
-fn engine_set_json(engine: &Engine, key: &str, json: &str) -> Result<(), EngineError> {
-    let ty = engine.settings.key(key)?.value_type;
-    let value = Value::from_json(ty, json).map_err(|message| EngineError::InvalidValue {
-        key: key.to_owned(),
-        message,
-    })?;
-    engine.settings.set(key, &value)
+fn engine_set(engine: &Engine, key: &str, value: &Value) -> Result<(), EngineError> {
+    engine.settings.set(key, value)
 }
 
 fn engine_reset(engine: &Engine, key: &str) -> Result<(), EngineError> {
@@ -144,4 +291,19 @@ fn engine_watch(
         }
     }))?);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn integers_are_range_checked_for_their_kind() {
+        let uint = new_int(ffi::ValueKind::Uint32, 7).unwrap();
+        assert_eq!(*uint, Value::Uint32(7));
+        assert!(new_int(ffi::ValueKind::Uint32, -1).is_err());
+        assert!(new_int(ffi::ValueKind::Int32, i64::MAX).is_err());
+        assert!(new_uint(ffi::ValueKind::Int64, u64::MAX).is_err());
+        assert!(new_int(ffi::ValueKind::String, 1).is_err());
+    }
 }

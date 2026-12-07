@@ -272,19 +272,19 @@ pub(crate) mod testing {
     /// A schema with one key of every supported type.
     pub(crate) fn all_types() -> Schema {
         let keys: String = [
-            ("b", "true"),
-            ("i", "-1"),
-            ("u", "1"),
-            ("x", "-1"),
-            ("t", "1"),
-            ("d", "1.5"),
-            ("s", "'a'"),
-            ("as", "['a']"),
-            ("color", "'#000'"),
+            ("b", "bool", "true"),
+            ("i", "int", "-1"),
+            ("u", "uint", "1"),
+            ("x", "int64", "-1"),
+            ("t", "uint64", "1"),
+            ("d", "double", "1.5"),
+            ("s", "string", "a"),
+            ("as", "stringlist", "<item>a</item>"),
+            ("color", "color", "#000"),
         ]
         .iter()
-        .map(|(ty, default)| {
-            format!(r#"<key name="k-{ty}" type="{ty}"><default>{default}</default></key>"#)
+        .map(|(name, ty, default)| {
+            format!(r#"<key name="k-{name}" type="{ty}"><default>{default}</default></key>"#)
         })
         .collect();
         let xml = format!(

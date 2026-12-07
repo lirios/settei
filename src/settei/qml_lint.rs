@@ -611,7 +611,7 @@ mod tests {
     fn compiled() -> CompiledSchemas {
         let xml = r#"<schemalist>
           <schema id="org.test" path="/org/test/">
-            <key name="enabled" type="b"><default>true</default></key>
+            <key name="enabled" type="bool"><default>true</default></key>
           </schema>
         </schemalist>"#;
         CompiledSchemas::from_xml_sources(&[(PathBuf::from("t.settei.xml"), xml.into())], true)

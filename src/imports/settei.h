@@ -11,6 +11,7 @@
 #include <QtQml/QQmlPropertyMap>
 #include <QtQml/qqmlregistration.h>
 
+#include <cstdint>
 #include <memory>
 
 #include "rust/cxx.h"
@@ -18,6 +19,9 @@
 class Settings;
 
 namespace settei_bridge {
+
+// Defined by the bridge, whose generated header includes this one.
+enum class ValueKind : ::std::uint8_t;
 
 // Handed to Rust, which calls notify() from backend threads. The receiver is
 // shared with the Settings object, which detaches itself before it dies.
@@ -89,7 +93,7 @@ private:
     struct Key
     {
         QString property;
-        QString signature;
+        settei_bridge::ValueKind kind;
     };
 
     bool ensureEngine() const;

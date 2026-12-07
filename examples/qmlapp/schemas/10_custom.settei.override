@@ -3,5 +3,5 @@
 
 # Vendor defaults. Files are applied in name order; later ones win.
 [org.example.desktop.interface]
-accent-color='purple'
+accent-color=purple
 cursor-size=32

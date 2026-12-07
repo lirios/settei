@@ -7,8 +7,8 @@ use std::fs;
 use std::sync::{Arc, Mutex};
 
 use settei::backends::{MemoryBackend, SettingsBackend};
-use settei::engine::{embedded_schemas, load_schemas_from, EngineError, SettingsEngine};
-use settei::schema::{CompiledSchemas, COMPILED_FILE_NAME};
+use settei::engine::{EngineError, SettingsEngine, embedded_schemas, load_schemas_from};
+use settei::schema::{COMPILED_FILE_NAME, CompiledSchemas};
 use settei::value::Value;
 
 const SCHEMA: &str = "org.example.desktop.interface";
@@ -108,7 +108,7 @@ fn changes_are_reported_to_other_engines() {
 fn schema_directories_override_the_embedded_baseline_in_order() {
     let compile = |default: i32| {
         let xml = format!(
-            r#"<schemalist><schema id="{SCHEMA}" path="/x/"><key name="cursor-size" type="i">
+            r#"<schemalist><schema id="{SCHEMA}" path="/x/"><key name="cursor-size" type="int">
                <default>{default}</default></key></schema></schemalist>"#
         );
         CompiledSchemas::from_xml_sources(&[("t.settei.xml".into(), xml)], true).unwrap()
