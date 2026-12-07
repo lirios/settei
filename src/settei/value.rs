@@ -9,7 +9,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-/// Supported GVariant type signatures.
+/// Supported types: GVariant type signatures, plus `color`, which is stored as
+/// a string. Compiled schemas record the variant index, so append new ones.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ValueType {
     Bool,
@@ -20,6 +21,7 @@ pub enum ValueType {
     Double,
     String,
     StringArray,
+    Color,
 }
 
 impl ValueType {
@@ -33,6 +35,7 @@ impl ValueType {
             "d" => Self::Double,
             "s" => Self::String,
             "as" => Self::StringArray,
+            "color" => Self::Color,
             _ => return None,
         })
     }
@@ -47,6 +50,7 @@ impl ValueType {
             Self::Double => "d",
             Self::String => "s",
             Self::StringArray => "as",
+            Self::Color => "color",
         }
     }
 
@@ -68,6 +72,8 @@ pub enum Value {
     Double(f64),
     String(String),
     StringArray(Vec<String>),
+    /// `#rgb`, `#rrggbb` or `#aarrggbb`.
+    Color(String),
 }
 
 impl Value {
@@ -81,6 +87,7 @@ impl Value {
             Self::Double(_) => ValueType::Double,
             Self::String(_) => ValueType::String,
             Self::StringArray(_) => ValueType::StringArray,
+            Self::Color(_) => ValueType::Color,
         }
     }
 
@@ -119,7 +126,7 @@ impl Value {
             Self::Int64(v) => Json::from(*v),
             Self::Uint64(v) => Json::from(*v),
             Self::Double(v) => Json::from(*v),
-            Self::String(v) => Json::from(v.as_str()),
+            Self::String(v) | Self::Color(v) => Json::from(v.as_str()),
             Self::StringArray(v) => Json::from(v.clone()),
         }
         .to_string()
@@ -144,6 +151,7 @@ impl Value {
                     .collect::<Option<_>>()
                     .map(Value::StringArray)
             }),
+            ValueType::Color => json.as_str().map(|s| Value::Color(s.to_owned())),
         };
         value.ok_or_else(|| format!("{text} is not a valid '{}'", ty.signature()))
     }
@@ -186,7 +194,7 @@ impl fmt::Display for Value {
             Self::Int64(v) => write!(f, "{v}"),
             Self::Uint64(v) => write!(f, "{v}"),
             Self::Double(v) => write!(f, "{v}"),
-            Self::String(v) => quoted(f, v),
+            Self::String(v) | Self::Color(v) => quoted(f, v),
             Self::StringArray(v) => {
                 f.write_str("[")?;
                 for (i, item) in v.iter().enumerate() {
@@ -267,6 +275,7 @@ impl<'a> TextParser<'a> {
 
     fn value(&mut self, ty: ValueType) -> Result<Value, String> {
         match ty {
+            ValueType::Color => self.string().map(Value::Color),
             ValueType::Bool => match self.word() {
                 "true" => Ok(Value::Bool(true)),
                 "false" => Ok(Value::Bool(false)),
@@ -358,6 +367,13 @@ impl<'a> TextParser<'a> {
     }
 }
 
+/// Whether `text` is `#rgb`, `#rrggbb` or `#aarrggbb`, as `QColor` reads them.
+pub fn is_color(text: &str) -> bool {
+    text.strip_prefix('#').is_some_and(|digits| {
+        matches!(digits.len(), 3 | 6 | 8) && digits.chars().all(|c| c.is_ascii_hexdigit())
+    })
+}
+
 /// Decimal, `0x` hexadecimal and leading-zero octal integers, with a sign.
 fn parse_integer(word: &str) -> Option<i128> {
     let (negative, digits) = match word.strip_prefix('-') {
@@ -416,6 +432,11 @@ mod tests {
                 "['a', \"b,]\"]",
                 Value::StringArray(vec!["a".into(), "b,]".into()]),
             ),
+            (
+                ValueType::Color,
+                "'#80336688'",
+                Value::Color("#80336688".into()),
+            ),
         ];
         for (ty, text, expected) in cases {
             assert_eq!(Value::parse(ty, text), Ok(expected), "{text}");
@@ -459,6 +480,7 @@ mod tests {
             Value::Double(0.1),
             Value::String("a\"b\n".into()),
             Value::StringArray(vec!["x".into()]),
+            Value::Color("#336688".into()),
         ] {
             let json = value.to_json();
             assert_eq!(Value::from_json(value.value_type(), &json), Ok(value));

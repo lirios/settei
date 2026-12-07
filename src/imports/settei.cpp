@@ -13,6 +13,7 @@
 #include <QtCore/QMutex>
 #include <QtCore/QMutexLocker>
 #include <QtCore/QStringList>
+#include <QtGui/QColor>
 #include <QtQml/QJSValue>
 #include <QtQml/qqmlinfo.h>
 
@@ -77,7 +78,19 @@ QByteArray stringsToJson(const QStringList &strings)
     return QJsonDocument(QJsonArray::fromStringList(strings)).toJson(QJsonDocument::Compact);
 }
 
-// Engine JSON -> a QVariant of the type matching the GVariant signature.
+// A string <-> its JSON encoding.
+QByteArray stringToJson(const QString &string)
+{
+    const QByteArray wrapped = stringsToJson({string});
+    return wrapped.mid(1, wrapped.size() - 2);
+}
+
+QString stringFromJson(const QByteArray &json)
+{
+    return QJsonDocument::fromJson('[' + json + ']').array().at(0).toString();
+}
+
+// Engine JSON -> a QVariant of the type matching the key's signature.
 // Integers are parsed from the text, so 64-bit values stay exact.
 QVariant fromJson(const QString &signature, const QByteArray &json)
 {
@@ -93,10 +106,10 @@ QVariant fromJson(const QString &signature, const QByteArray &json)
         return QVariant(json.toULongLong());
     if (signature == QLatin1String("d"))
         return QVariant(json.toDouble());
-    if (signature == QLatin1String("s")) {
-        const QJsonArray wrapper = QJsonDocument::fromJson('[' + json + ']').array();
-        return QVariant(wrapper.at(0).toString());
-    }
+    if (signature == QLatin1String("s"))
+        return QVariant(stringFromJson(json));
+    if (signature == QLatin1String("color"))
+        return QVariant::fromValue(QColor::fromString(stringFromJson(json)));
     QStringList strings;
     const QJsonArray array = QJsonDocument::fromJson(json).array();
     for (const QJsonValue &item : array)
@@ -161,8 +174,18 @@ std::optional<QByteArray> toJson(const QString &signature, QVariant value)
     if (signature == QLatin1String("s")) {
         if (type != QMetaType::QString)
             return std::nullopt;
-        const QByteArray wrapped = stringsToJson({value.toString()});
-        return wrapped.mid(1, wrapped.size() - 2);
+        return stringToJson(value.toString());
+    }
+    if (signature == QLatin1String("color")) {
+        // As for a QML color property, strings Qt understands are accepted.
+        QColor color;
+        if (type == QMetaType::QColor)
+            color = value.value<QColor>();
+        else if (type == QMetaType::QString)
+            color = QColor::fromString(value.toString());
+        if (!color.isValid())
+            return std::nullopt;
+        return stringToJson(color.name(color.alpha() == 255 ? QColor::HexRgb : QColor::HexArgb));
     }
     if (type == QMetaType::QStringList)
         return stringsToJson(value.toStringList());

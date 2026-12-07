@@ -129,6 +129,23 @@ ApplicationWindow {
             }
 
             SettingRow {
+                key: "highlightColor"
+
+                Rectangle {
+                    implicitWidth: 24
+                    implicitHeight: 24
+                    color: settings.highlightColor
+                }
+                TextField {
+                    text: settings.highlightColor
+                    onEditingFinished: {
+                        if (text !== settings.highlightColor.toString())
+                            settings.highlightColor = text;
+                    }
+                }
+            }
+
+            SettingRow {
                 key: "clockShowSeconds"
 
                 Switch {

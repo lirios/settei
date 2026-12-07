@@ -37,6 +37,16 @@
       </choices>
     </key>
 
+    <key name="highlight-color" type="color">
+      <default>'#336688'</default>
+      <summary>Highlight color</summary>
+      <summary xml:lang="it">Colore di evidenziazione</summary>
+      <summary xml:lang="fr">Couleur de surbrillance</summary>
+      <description>Background of selected text</description>
+      <description xml:lang="it">Sfondo del testo selezionato</description>
+      <description xml:lang="fr">Arrière-plan du texte sélectionné</description>
+    </key>
+
     <key name="clock-show-seconds" type="b">
       <default>false</default>
       <summary>Show seconds in the clock</summary>

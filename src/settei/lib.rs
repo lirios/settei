@@ -4,7 +4,7 @@
 //! A Settings replacement, and the bridge that exposes it to Qt.
 //!
 //! The C++ side is `src/imports/settei.{h,cpp}`. Values cross the bridge as JSON
-//! text, with the GVariant signature telling C++ how to interpret them.
+//! text, with the key's type signature telling C++ how to interpret them.
 
 pub mod backends;
 pub mod engine;

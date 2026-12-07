@@ -94,7 +94,7 @@ fn to_plist(value: &Value) -> Plist {
         Value::Int64(v) => Plist::Integer((*v).into()),
         Value::Uint64(v) => Plist::Integer((*v).into()),
         Value::Double(v) => Plist::Real(*v),
-        Value::String(v) => Plist::String(v.clone()),
+        Value::String(v) | Value::Color(v) => Plist::String(v.clone()),
         Value::StringArray(v) => Plist::Array(v.iter().cloned().map(Plist::String).collect()),
     }
 }
@@ -117,6 +117,7 @@ fn from_plist(ty: ValueType, value: &Plist) -> Option<Value> {
             .filter(|d| d.is_finite())
             .map(Value::Double),
         ValueType::String => value.as_string().map(|s| Value::String(s.to_owned())),
+        ValueType::Color => value.as_string().map(|s| Value::Color(s.to_owned())),
         ValueType::StringArray => value
             .as_array()?
             .iter()
