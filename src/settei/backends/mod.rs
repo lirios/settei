@@ -280,6 +280,7 @@ pub(crate) mod testing {
             ("d", "1.5"),
             ("s", "'a'"),
             ("as", "['a']"),
+            ("color", "'#000'"),
         ]
         .iter()
         .map(|(ty, default)| {
@@ -309,6 +310,7 @@ pub(crate) mod testing {
             ("k-s", Value::String("héllo 'wörld'\n".into())),
             ("k-as", Value::StringArray(vec!["a".into(), "b c".into()])),
             ("k-as", Value::StringArray(vec![])),
+            ("k-color", Value::Color("#80336688".into())),
         ]
     }
 }

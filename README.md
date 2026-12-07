@@ -75,6 +75,7 @@ Text {
 | `i u x t d`    | number           |
 | `s`, enums     | string           |
 | `as`           | array of strings |
+| `color`        | color (`QColor`) |
 
 QML numbers are doubles, so `x` and `t` values beyond 2^53 are rounded when
 read. They are not written back unless QML assigns a different value.
@@ -98,7 +99,7 @@ overwrite a file that was not written by Settei.
 
 ## Schema support
 
-Types `b i u x t d s as`, `<enum>`, `<range>`, `<choices>`, `xml:lang` on
+Types `b i u x t d s as` and `color`, `<enum>`, `<range>`, `<choices>`, `xml:lang` on
 `<summary>`, `<description>` and `<default>` (exact locale, then language, then
 untagged), and `.settei.override` files applied in name order. An override
 replaces the default for every locale.
@@ -106,6 +107,21 @@ replaces the default for every locale.
 Not supported: other types, `<flags>`, relocatable schemas, `extends`,
 `list-of`, `<child>`, `<aliases>`, desktop-specific overrides and gettext
 translation (`gettext-domain` and `l10n` are ignored).
+
+### Colors
+
+`type="color"` is an addition to GVariant's types. Defaults, overrides and
+stored values are strings in the form `#rgb`, `#rrggbb` or `#aarrggbb`:
+
+```xml
+<key name="primary-color" type="color">
+  <default>'#336688'</default>
+</key>
+```
+
+In QML the property is a `color`. It can be assigned a color or any string Qt
+accepts as one, such as `"red"`; either is stored as `#rrggbb`, or `#aarrggbb`
+if it is not opaque.
 
 ## Storage
 

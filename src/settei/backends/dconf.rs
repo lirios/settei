@@ -194,7 +194,7 @@ fn to_variant(value: &Value) -> zvariant::Value<'static> {
         Value::Int64(v) => (*v).into(),
         Value::Uint64(v) => (*v).into(),
         Value::Double(v) => (*v).into(),
-        Value::String(v) => v.clone().into(),
+        Value::String(v) | Value::Color(v) => v.clone().into(),
         Value::StringArray(v) => v.clone().into(),
     }
 }
@@ -210,6 +210,7 @@ fn from_variant(ty: ValueType, variant: &zvariant::Value<'_>) -> Option<Value> {
         (ValueType::Uint64, V::U64(v)) => Value::Uint64(*v),
         (ValueType::Double, V::F64(v)) => Value::Double(*v),
         (ValueType::String, V::Str(v)) => Value::String(v.as_str().to_owned()),
+        (ValueType::Color, V::Str(v)) => Value::Color(v.as_str().to_owned()),
         (ValueType::StringArray, V::Array(array)) => Value::StringArray(
             array
                 .iter()

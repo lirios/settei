@@ -31,7 +31,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # -- Qt -----------------------------------------------------------------------
 
 ## Find required packages: Qt6 and Threads
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Qml Quick)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Qml Quick)
 find_package(Threads REQUIRED)
 qt_standard_project_setup(REQUIRES 6.5)
 

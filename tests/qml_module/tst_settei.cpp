@@ -11,6 +11,7 @@
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QProcess>
 #include <QtCore/QRegularExpression>
+#include <QtGui/QColor>
 #include <QtGui/QGuiApplication>
 #include <QtQml/QQmlApplicationEngine>
 #include <QtQml/QQmlComponent>
@@ -25,7 +26,7 @@ namespace {
 
 const char *const keys[] = {"colorScheme", "accentColor", "clockShowSeconds", "cursorSize",
                             "textScalingFactor", "fontName", "greeting", "favoriteApps",
-                            "idleDelay", "launchCount", "lastLogin"};
+                            "idleDelay", "launchCount", "lastLogin", "highlightColor"};
 
 bool useDconf()
 {
@@ -175,6 +176,31 @@ private Q_SLOTS:
         QVERIFY(root->property("assigned").toStringList().contains(QStringLiteral("cursorSize=40")));
         QCOMPARE(stored("favoriteApps").toStringList(), QStringList({"a", "b"}));
         QCOMPARE(stored("launchCount").toDouble(), 2.0);
+    }
+
+    void colorsAreQtColors()
+    {
+        const Object s = create("");
+        QVERIFY(s);
+        QCOMPARE(s->property("highlightColor").typeId(), int(QMetaType::QColor));
+        QCOMPARE(s->property("highlightColor").value<QColor>(), QColor(0x33, 0x66, 0x88));
+
+        QVERIFY(s->setProperty("highlightColor", QColor(255, 0, 0, 128)));
+        QCOMPARE(stored("highlightColor").value<QColor>(), QColor(255, 0, 0, 128));
+
+        QVERIFY(s->setProperty("highlightColor", "red")); // as a color property would
+        QCOMPARE(s->property("highlightColor").typeId(), int(QMetaType::QColor));
+        QCOMPARE(stored("highlightColor").value<QColor>(), QColor(Qt::red));
+
+        expectWarning("does not have type 'color'");
+        QVERIFY(s->setProperty("highlightColor", "reddish"));
+        QCOMPARE(s->property("highlightColor").value<QColor>(), QColor(Qt::red));
+
+        if (useDconf()) {
+            QString printed;
+            dconf({"read", "/org/example/desktop/interface/highlight-color"}, &printed);
+            QCOMPARE(printed, QStringLiteral("'#ff0000'"));
+        }
     }
 
     void propertiesCannotBeDeclared()

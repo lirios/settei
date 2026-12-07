@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use quick_xml::events::Event;
 use serde::{Deserialize, Serialize};
 
-use crate::value::{Value, ValueType};
+use crate::value::{Value, ValueType, is_color};
 
 /// Header of a compiled schema file.
 pub const MAGIC: &[u8; 8] = b"SETTEI01";
@@ -167,6 +167,11 @@ impl Key {
             Value::String(s) if s.contains('\0') => return Err("string contains NUL".into()),
             Value::StringArray(a) if a.iter().any(|s| s.contains('\0')) => {
                 return Err("string contains NUL".into());
+            }
+            Value::Color(c) if !is_color(c) => {
+                return Err(format!(
+                    "'{c}' is not a color: use '#rgb', '#rrggbb' or '#aarrggbb'"
+                ));
             }
             _ => {}
         }
@@ -871,6 +876,7 @@ mod tests {
     <key name="apps" type="as"><default>['a']</default></key>
     <key name="big" type="t"><default>uint64 18446744073709551615</default></key>
     <key name="ratio" type="d"><default>1.5</default><range min="0.5"/></key>
+    <key name="tint" type="color"><default>'#336688'</default></key>
   </schema>
 </schemalist>"#;
 
@@ -900,7 +906,11 @@ mod tests {
         let compiled = compile(XML, true).unwrap();
         let schema = &compiled.schemas["org.test"];
         assert_eq!(schema.path, "/org/test/");
-        assert_eq!(schema.keys.len(), 7);
+        assert_eq!(schema.keys.len(), 8);
+        assert_eq!(
+            key(&compiled, "tint").default,
+            Value::Color("#336688".into())
+        );
         assert_eq!(key(&compiled, "size").default, Value::Int32(24));
         assert_eq!(key(&compiled, "size").maximum, Some(Value::Int32(96)));
         assert_eq!(
@@ -1022,6 +1032,14 @@ mod tests {
             (
                 r#"<key name="k" type="i"><default>1</default><range min="0"/><default xml:lang="it">-1</default></key>"#,
                 "xml:lang=\"it\"",
+            ),
+            (
+                r#"<key name="k" type="color"><default>'red'</default></key>"#,
+                "not a color",
+            ),
+            (
+                r#"<key name="k" type="color"><default>'#12345'</default></key>"#,
+                "not a color",
             ),
             (r#"<key name="k" type="i"></key>"#, "is required"),
             (

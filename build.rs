@@ -154,7 +154,7 @@ impl Qt {
 fn build_bridge(out_dir: &Path) -> Result<(), String> {
     let external = env::var("SETTEI_EXTERNAL_CPP").is_ok_and(|v| v == "1");
     let qt = Qt::find()?;
-    let modules = ["QtCore", "QtQml", "QtQmlIntegration"];
+    let modules = ["QtCore", "QtGui", "QtQml", "QtQmlIntegration"];
 
     let mut build = cxx_build::bridge("src/settei/lib.rs");
     build
@@ -204,7 +204,7 @@ fn build_bridge(out_dir: &Path) -> Result<(), String> {
     // After the static library, so that it can resolve its Qt symbols.
     if !external {
         let libs = qt.libs.display();
-        for module in ["Qml", "Core"] {
+        for module in ["Qml", "Gui", "Core"] {
             if qt.is_framework() {
                 println!("cargo::rustc-link-search=framework={libs}");
                 println!("cargo::rustc-link-lib=framework=Qt{module}");

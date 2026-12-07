@@ -74,7 +74,7 @@ pub(crate) fn encode(value: &Value) -> Result<RegData, String> {
         Value::Int64(v) => RegData::Sz(v.to_string()),
         Value::Uint64(v) => RegData::Sz(v.to_string()),
         Value::Double(v) => RegData::Sz(v.to_string()),
-        Value::String(v) => RegData::Sz(v.clone()),
+        Value::String(v) | Value::Color(v) => RegData::Sz(v.clone()),
         Value::StringArray(v) => {
             if v.iter().any(String::is_empty) {
                 return Err("the registry cannot store empty strings in a list".into());
@@ -95,6 +95,7 @@ pub(crate) fn decode(ty: ValueType, data: RegData) -> Option<Value> {
             Value::Double(v.parse().ok().filter(|d: &f64| d.is_finite())?)
         }
         (ValueType::String, RegData::Sz(v)) => Value::String(v),
+        (ValueType::Color, RegData::Sz(v)) => Value::Color(v),
         (ValueType::StringArray, RegData::MultiSz(v)) => Value::StringArray(v),
         _ => return None,
     })
