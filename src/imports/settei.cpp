@@ -103,6 +103,8 @@ QVariant toVariant(const bridge::Value &value)
     }
     case bridge::ValueKind::Color:
         return QVariant::fromValue(QColor::fromString(toQString(bridge::value_string(value))));
+    case bridge::ValueKind::Enum:
+        break; // the engine hands these out as Int32
     }
     return QVariant();
 }
@@ -192,6 +194,7 @@ EngineValue fromVariant(bridge::ValueKind kind, QVariant value)
     case bridge::ValueKind::Uint32:
     case bridge::ValueKind::Int64:
     case bridge::ValueKind::Uint64:
+    case bridge::ValueKind::Enum:
         return toInteger(kind, value);
     case bridge::ValueKind::Double:
         if (!isNumber(value) || !std::isfinite(value.toDouble()))
@@ -414,7 +417,19 @@ void Settings::createProperties()
             continue;
         }
 
-        m_keys.insert(key, {property, bridge::engine_key_type(engine, toRustStr(keyUtf8))});
+        const bridge::ValueKind kind = bridge::engine_key_type(engine, toRustStr(keyUtf8));
+        m_keys.insert(key, {property, kind});
+        if (kind == bridge::ValueKind::Enum) {
+            const QString type = toQString(bridge::engine_enum_name(engine, toRustStr(keyUtf8)));
+            const auto names = bridge::engine_enum_names(engine, toRustStr(keyUtf8));
+            const auto numbers = bridge::engine_enum_values(engine, toRustStr(keyUtf8));
+            QVariantMap values;
+            for (size_t i = 0; i < names.size(); ++i)
+                values.insert(toQString(names[i]), numbers[i]);
+            // Before the key's own property, so that its bindings find them.
+            m_enums.insert(type);
+            insert(type, values);
+        }
         insert(property, read(key));
     }
 }
@@ -460,6 +475,10 @@ QVariant Settings::updateValue(const QString &name, const QVariant &input)
         = m_engine ? toQString(bridge::engine_resolve_key(*m_engine->engine,
                                                           toRustStr(name.toUtf8())))
                    : QString();
+    if (m_enums.contains(name)) {
+        qmlWarning(this) << name << " is read-only";
+        return value(name);
+    }
     if (!m_keys.contains(key))
         return input;
 

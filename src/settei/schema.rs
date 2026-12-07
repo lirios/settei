@@ -99,6 +99,16 @@ fn lookup_locale<'a, T>(map: &'a BTreeMap<String, T>, locale: Option<&str>) -> O
         .find_map(|tag| map.get(tag))
 }
 
+/// The QML name of an enum key's type or of an enum value: `fill-mode` becomes
+/// `FillMode`.
+pub fn pascal_name(name: &str) -> String {
+    let mut out = qml_name_for_key(name);
+    if let Some(first) = out.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    out
+}
+
 /// The QML property name for a key: `color-scheme` becomes `colorScheme`.
 pub fn qml_name_for_key(key: &str) -> String {
     let mut out = String::with_capacity(key.len());
@@ -144,11 +154,22 @@ pub struct Key {
     /// Allowed strings, from `<choices>` or the key's `<enum>`.
     pub choices: Option<Vec<String>>,
     pub enum_id: Option<String>,
+    /// The numbers of an enum key's nicks, in the order of `choices`.
+    pub enum_values: Vec<i32>,
 }
 
 impl Key {
     pub fn default_for(&self, locale: Option<&str>) -> &Value {
         lookup_locale(&self.localized_defaults, locale).unwrap_or(&self.default)
+    }
+
+    /// The `(nick, number)` pairs of an enum key; none for other keys.
+    pub fn enum_members(&self) -> impl Iterator<Item = (&str, i32)> {
+        self.choices
+            .iter()
+            .flatten()
+            .map(String::as_str)
+            .zip(self.enum_values.iter().copied())
     }
 
     /// Checks type, `<range>` and `<choices>`.
@@ -279,7 +300,7 @@ impl CompiledSchemas {
 
         // Enums are visible across files, so collect them all first.
         let mut documents = Vec::new();
-        let mut enums: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut enums = Enums::new();
         for (path, text) in sources {
             let parsed = parse_xml(text).and_then(|document| {
                 let new_enums = collect_enums(&document, &enums)?;
@@ -601,32 +622,42 @@ fn parse_xml(text: &str) -> Result<XmlSchemaList, String> {
     quick_xml::de::from_str(text).map_err(|e| e.to_string())
 }
 
-fn collect_enums(
-    document: &XmlSchemaList,
-    known: &BTreeMap<String, Vec<String>>,
-) -> Result<BTreeMap<String, Vec<String>>, String> {
-    let mut enums = BTreeMap::new();
+/// The `(nick, number)` pairs of each `<enum>`, by id.
+type Enums = BTreeMap<String, Vec<(String, i32)>>;
+
+fn collect_enums(document: &XmlSchemaList, known: &Enums) -> Result<Enums, String> {
+    let mut enums = Enums::new();
     for definition in &document.enums {
         let id = &definition.id;
         if known.contains_key(id) || enums.contains_key(id) {
             return Err(format!("enum '{id}' is defined twice"));
         }
-        let mut nicks = Vec::new();
+        let mut members: Vec<(String, i32)> = Vec::new();
+        let mut names = BTreeSet::new();
         let mut numbers = BTreeSet::new();
         for entry in &definition.values {
-            let number: i64 = entry
+            let nick = &entry.nick;
+            // Each nick must make a QML identifier.
+            if !nick.starts_with(|c: char| c.is_ascii_alphabetic())
+                || !nick.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            {
+                return Err(format!(
+                    "enum '{id}': invalid nick '{nick}': use letters, digits and hyphens, starting with a letter"
+                ));
+            }
+            let number: i32 = entry
                 .value
                 .parse()
                 .map_err(|_| format!("enum '{id}': value '{}' is not an integer", entry.value))?;
-            if nicks.contains(&entry.nick) || !numbers.insert(number) {
-                return Err(format!("enum '{id}': duplicate entry '{}'", entry.nick));
+            if !names.insert(pascal_name(nick)) || !numbers.insert(number) {
+                return Err(format!("enum '{id}': duplicate entry '{nick}'"));
             }
-            nicks.push(entry.nick.clone());
+            members.push((nick.clone(), number));
         }
-        if nicks.is_empty() {
+        if members.is_empty() {
             return Err(format!("enum '{id}' has no values"));
         }
-        enums.insert(id.clone(), nicks);
+        enums.insert(id.clone(), members);
     }
     Ok(enums)
 }
@@ -678,7 +709,7 @@ fn check_key_name(name: &str) -> Result<(), String> {
 
 fn build_schemas(
     document: XmlSchemaList,
-    enums: &BTreeMap<String, Vec<String>>,
+    enums: &Enums,
     existing: &BTreeMap<String, Schema>,
 ) -> Result<BTreeMap<String, Schema>, String> {
     let mut schemas = BTreeMap::new();
@@ -786,23 +817,24 @@ fn parse_default(key: &Key, xml: XmlDefault) -> Result<Value, String> {
     Ok(value)
 }
 
-fn build_key(xml: XmlKey, enums: &BTreeMap<String, Vec<String>>) -> Result<Key, String> {
+fn build_key(xml: XmlKey, enums: &Enums) -> Result<Key, String> {
     check_key_name(&xml.name)?;
 
+    let mut enum_values = Vec::new();
     let (value_type, mut choices) = match (&xml.type_name, &xml.enum_id) {
         (Some(name), None) => (
             ValueType::from_name(name).ok_or_else(|| format!("unsupported type '{name}'"))?,
             None,
         ),
-        (None, Some(enum_id)) => (
-            ValueType::String,
-            Some(
-                enums
-                    .get(enum_id)
-                    .ok_or_else(|| format!("unknown enum '{enum_id}'"))?
-                    .clone(),
-            ),
-        ),
+        // Stored as the nick; the number is what QML sees.
+        (None, Some(enum_id)) => {
+            let members = enums
+                .get(enum_id)
+                .ok_or_else(|| format!("unknown enum '{enum_id}'"))?;
+            enum_values = members.iter().map(|(_, number)| *number).collect();
+            let nicks = members.iter().map(|(nick, _)| nick.clone()).collect();
+            (ValueType::String, Some(nicks))
+        }
         _ => return Err("exactly one of 'type' and 'enum' is required".into()),
     };
 
@@ -872,6 +904,7 @@ fn build_key(xml: XmlKey, enums: &BTreeMap<String, Vec<String>>) -> Result<Key, 
         maximum,
         choices,
         enum_id: xml.enum_id,
+        enum_values,
     };
 
     key.default = parse_default(&key, untagged).map_err(|e| format!("<default>: {e}"))?;
@@ -1243,6 +1276,33 @@ mod tests {
             Err(SchemaError::BadMagic)
         ));
         assert!(CompiledSchemas::from_bytes(&bytes[..bytes.len() - 3]).is_err());
+    }
+
+    #[test]
+    fn keeps_enum_numbers() {
+        let xml = r#"<schemalist>
+          <enum id="e"><value nick="top-left" value="-1"/><value nick="bottom" value="7"/></enum>
+          <schema id="org.test" path="/org/test/">
+            <key name="k" enum="e"><default>bottom</default></key>
+          </schema></schemalist>"#;
+        let compiled = compile(xml, true).unwrap();
+        let members: Vec<_> = key(&compiled, "k").enum_members().collect();
+        assert_eq!(members, [("top-left", -1), ("bottom", 7)]);
+        assert_eq!(pascal_name("top-left"), "TopLeft");
+
+        for (values, expected) in [
+            (r#"<value nick="a b" value="0"/>"#, "invalid nick"),
+            (r#"<value nick="1st" value="0"/>"#, "invalid nick"),
+            (r#"<value nick="a" value="3000000000"/>"#, "not an integer"),
+            (
+                r#"<value nick="a-b" value="0"/><value nick="aB" value="1"/>"#,
+                "duplicate entry",
+            ),
+        ] {
+            let xml = format!(r#"<schemalist><enum id="e">{values}</enum></schemalist>"#);
+            let message = compile(&xml, true).unwrap_err().to_string();
+            assert!(message.contains(expected), "{values} -> {message}");
+        }
     }
 
     #[test]
