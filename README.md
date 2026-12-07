@@ -74,7 +74,8 @@ Text {
 | `int`, `uint`                  | `int`, `uint`               | number           |
 | `int64`, `uint64`              | `double` (see below)        | number           |
 | `double`                       | `double`                    | number           |
-| `string`, enums                | `QString`                   | string           |
+| `string`                       | `QString`                   | string           |
+| enums                          | `int`                       | number           |
 | `stringlist`                   | `QStringList`               | array of strings |
 | `color`                        | `QColor`                    | color            |
 
@@ -133,6 +134,40 @@ A `<default>` is plain text, without quotes or type annotations. A
 - `<default/>` is an empty string or an empty list.
 - Booleans are `true` or `false`. Numbers are decimal, and doubles finite.
   `<range>` bounds are written the same way.
+
+### Enums
+
+A key with `enum="..."` instead of `type` takes one of the values of an
+`<enum>`:
+
+```xml
+<enum id="org.example.FillMode">
+  <value nick="stretch" value="0"/>
+  <value nick="preserve-aspect-fit" value="1"/>
+</enum>
+
+<!-- inside a <schema> -->
+<key name="fill-mode" enum="org.example.FillMode">
+  <default>stretch</default>
+</key>
+```
+
+In QML the property is a number, and the `Settings` object has a read-only
+property named after the key with the values:
+
+```qml
+visible: settings.fillMode === settings.FillMode.PreserveAspectFit
+```
+
+- The names are the key name and the nicks in PascalCase. Nicks are made of
+  letters, digits and hyphens and start with a letter; numbers are 32-bit.
+- Schemas, overrides and storage use the nick, so renumbering is safe and
+  renaming a nick loses stored values.
+- These are not `Q_ENUM` types: a misspelt value is `undefined`, and nothing
+  reports it at build time.
+
+`<choices>` remains a restriction on a `string` or `stringlist` key, which stays
+a string in QML.
 
 ### Overrides
 

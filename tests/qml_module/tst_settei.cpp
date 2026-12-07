@@ -11,6 +11,9 @@
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QProcess>
 #include <QtCore/QRegularExpression>
+#include <QtQml/QJSValue>
+#include <QtCore/QFile>
+#include <QtCore/QTemporaryDir>
 #include <QtGui/QColor>
 #include <QtGui/QGuiApplication>
 #include <QtQml/QQmlApplicationEngine>
@@ -119,7 +122,7 @@ private Q_SLOTS:
         QVERIFY(s);
         for (const char *key : keys)
             QVERIFY2(s->property(key).isValid(), key);
-        QCOMPARE(s->property("colorScheme").toString(), QStringLiteral("default"));
+        QCOMPARE(s->property("colorScheme").toInt(), 0);
         QCOMPARE(s->property("accentColor").toString(), QStringLiteral("purple")); // override
         QCOMPARE(s->property("clockShowSeconds").toBool(), false);
         QCOMPARE(s->property("cursorSize").toInt(), 32); // override
@@ -176,6 +179,65 @@ private Q_SLOTS:
         QVERIFY(root->property("assigned").toStringList().contains(QStringLiteral("cursorSize=40")));
         QCOMPARE(stored("favoriteApps").toStringList(), QStringList({"a", "b"}));
         QCOMPARE(stored("launchCount").toDouble(), 2.0);
+    }
+
+    void enumsAreNumbersWithNamedValues()
+    {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("App")));
+        const auto write = [&dir](const char *name, const char *contents) {
+            QFile file(dir.filePath(QString::fromLatin1(name)));
+            return file.open(QIODevice::WriteOnly) && file.write(contents) > 0;
+        };
+        // As applications often have it: a singleton.
+        QVERIFY(write("App/qmldir", "module App\nsingleton Config 1.0 Config.qml\n"));
+        QVERIFY(write("App/Config.qml",
+                      "pragma Singleton\n"
+                      "import Liri.Settei\n"
+                      "Settings { schema: \"org.example.desktop.interface\" }\n"));
+
+        QQmlEngine engine;
+        engine.addImportPath(QStringLiteral(QML_IMPORT_DIR));
+        engine.addImportPath(dir.path());
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQml
+            import App
+            QtObject {
+                property bool dark: Config.colorScheme === Config.ColorScheme.PreferDark
+                property var seen: []
+                function edit() {
+                    seen = [Config.colorScheme, Config.ColorScheme.Default,
+                            Config.ColorScheme.PreferLight]
+                    Config.colorScheme = Config.ColorScheme.PreferDark
+                }
+                function misuse(value) { Config.colorScheme = value }
+                function overwrite() { Config.ColorScheme = 1 }
+            }
+        )", QUrl());
+        const Object root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        QCOMPARE(root->property("dark").toBool(), false);
+
+        QVERIFY(QMetaObject::invokeMethod(root.get(), "edit"));
+        QCOMPARE(root->property("seen").value<QJSValue>().toVariant().toList(),
+                 QVariantList({0, 0, 2}));
+        QCOMPARE(root->property("dark").toBool(), true);
+        QCOMPARE(stored("colorScheme").toInt(), 1);
+        if (useDconf()) {
+            // The nick is what is stored.
+            QString printed;
+            dconf({"read", "/org/example/desktop/interface/color-scheme"}, &printed);
+            QCOMPARE(printed, QStringLiteral("'prefer-dark'"));
+        }
+
+        expectWarning("9 is not a value of ColorScheme");
+        QVERIFY(QMetaObject::invokeMethod(root.get(), "misuse", Q_ARG(QVariant, 9)));
+        expectWarning("does not have type 'enum'");
+        QVERIFY(QMetaObject::invokeMethod(root.get(), "misuse", Q_ARG(QVariant, "default")));
+        expectWarning("ColorScheme is read-only");
+        QVERIFY(QMetaObject::invokeMethod(root.get(), "overwrite"));
+        QCOMPARE(stored("colorScheme").toInt(), 1);
     }
 
     void colorsAreQtColors()

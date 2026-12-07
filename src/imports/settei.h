@@ -5,6 +5,7 @@
 #pragma once
 
 #include <QtCore/QHash>
+#include <QtCore/QSet>
 #include <QtCore/QString>
 #include <QtCore/QVariant>
 #include <QtQml/QQmlParserStatus>
@@ -44,6 +45,9 @@ private:
  * Every key of `schema` becomes a property of the Settings element, named in
  * camelCase (color-scheme -> colorScheme) and holding the stored value or the
  * localised default. Assignments are validated and stored.
+ *
+ * An enum key holds a number. Its values are in a read-only property named
+ * after the key: fill-mode has FillMode.PreserveAspectFit and so on.
  *
  * QML cannot declare further properties on such a type. Assignments are also
  * reported by valueChanged(key, value), inherited from QQmlPropertyMap.
@@ -113,5 +117,6 @@ private:
     std::shared_ptr<settei_bridge::ChangeListener::Receiver> m_receiver;
 
     QHash<QString, Key> m_keys; // by key name
+    QSet<QString> m_enums; // properties holding the values of an enum
     QHash<QString, int> m_rejections; // by key name, in this event loop turn
 };

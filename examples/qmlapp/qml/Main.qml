@@ -111,10 +111,17 @@ ApplicationWindow {
             SettingRow {
                 key: "colorScheme"
 
+                // An enum key holds a number; its values are in ColorScheme.
                 ComboBox {
-                    model: ["default", "prefer-dark", "prefer-light"]
-                    currentIndex: model.indexOf(settings.colorScheme)
-                    onActivated: settings.colorScheme = currentText
+                    textRole: "text"
+                    valueRole: "value"
+                    model: [
+                        { text: "default", value: settings.ColorScheme.Default },
+                        { text: "prefer-dark", value: settings.ColorScheme.PreferDark },
+                        { text: "prefer-light", value: settings.ColorScheme.PreferLight }
+                    ]
+                    currentIndex: model.findIndex(item => item.value === settings.colorScheme)
+                    onActivated: settings.colorScheme = currentValue
                 }
             }
 

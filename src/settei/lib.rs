@@ -33,6 +33,8 @@ mod ffi {
         String,
         StringList,
         Color,
+        /// A string key with an `<enum>`, which C++ sees as its number.
+        Enum,
     }
 
     unsafe extern "C++" {
@@ -76,6 +78,11 @@ mod ffi {
         fn engine_keys(engine: &Engine) -> Vec<String>;
         fn engine_property_name(engine: &Engine, key: &str) -> String;
         fn engine_key_type(engine: &Engine, key: &str) -> Result<ValueKind>;
+        // An enum key's type and members, named as QML sees them. The two
+        // lists are in the same order.
+        fn engine_enum_name(engine: &Engine, key: &str) -> String;
+        fn engine_enum_names(engine: &Engine, key: &str) -> Result<Vec<String>>;
+        fn engine_enum_values(engine: &Engine, key: &str) -> Result<Vec<i32>>;
         fn engine_get(engine: &Engine, key: &str) -> Result<Box<Value>>;
         fn engine_set(engine: &Engine, key: &str, value: &Value) -> Result<()>;
         fn engine_reset(engine: &Engine, key: &str) -> Result<()>;
@@ -114,6 +121,9 @@ fn kind_of(ty: ValueType) -> ffi::ValueKind {
 }
 
 fn type_of(kind: ffi::ValueKind) -> Option<ValueType> {
+    if kind == ffi::ValueKind::Enum {
+        return Some(ValueType::Int32);
+    }
     [
         ValueType::Bool,
         ValueType::Int32,
@@ -130,6 +140,9 @@ fn type_of(kind: ffi::ValueKind) -> Option<ValueType> {
 }
 
 fn kind_name(kind: ffi::ValueKind) -> String {
+    if kind == ffi::ValueKind::Enum {
+        return "enum".to_owned();
+    }
     type_of(kind).map_or("unknown", ValueType::name).to_owned()
 }
 
@@ -252,15 +265,55 @@ fn engine_property_name(_engine: &Engine, key: &str) -> String {
 }
 
 fn engine_key_type(engine: &Engine, key: &str) -> Result<ffi::ValueKind, EngineError> {
-    Ok(kind_of(engine.settings.key(key)?.value_type))
+    let key = engine.settings.key(key)?;
+    Ok(match key.enum_id {
+        Some(_) => ffi::ValueKind::Enum,
+        None => kind_of(key.value_type),
+    })
+}
+
+fn engine_enum_names(engine: &Engine, key: &str) -> Result<Vec<String>, EngineError> {
+    let members = engine.settings.key(key)?.enum_members();
+    Ok(members.map(|(nick, _)| schema::pascal_name(nick)).collect())
+}
+
+fn engine_enum_values(engine: &Engine, key: &str) -> Result<Vec<i32>, EngineError> {
+    let members = engine.settings.key(key)?.enum_members();
+    Ok(members.map(|(_, value)| value).collect())
+}
+
+fn engine_enum_name(_engine: &Engine, key: &str) -> String {
+    schema::pascal_name(key)
 }
 
 fn engine_get(engine: &Engine, key: &str) -> Result<Box<Value>, EngineError> {
-    Ok(Box::new(engine.settings.get(key)?))
+    let value = engine.settings.get(key)?;
+    let number = match &value {
+        Value::String(nick) => engine
+            .settings
+            .key(key)?
+            .enum_members()
+            .find(|(member, _)| member == nick)
+            .map(|(_, number)| number),
+        _ => None,
+    };
+    Ok(Box::new(number.map_or(value, Value::Int32)))
 }
 
 fn engine_set(engine: &Engine, key: &str, value: &Value) -> Result<(), EngineError> {
-    engine.settings.set(key, value)
+    let definition = engine.settings.key(key)?;
+    if definition.enum_id.is_none() {
+        return engine.settings.set(key, value);
+    }
+    let nick = definition
+        .enum_members()
+        .find(|(_, number)| *value == Value::Int32(*number))
+        .map(|(nick, _)| Value::String(nick.to_owned()))
+        .ok_or_else(|| EngineError::InvalidValue {
+            key: key.to_owned(),
+            message: format!("{value} is not a value of {}", schema::pascal_name(key)),
+        })?;
+    engine.settings.set(key, &nick)
 }
 
 fn engine_reset(engine: &Engine, key: &str) -> Result<(), EngineError> {
