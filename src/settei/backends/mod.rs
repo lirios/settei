@@ -224,16 +224,16 @@ impl SettingsBackend for MemoryBackend {
     }
 }
 
-/// Turns "something changed" notifications (registry, file watcher) into
-/// per-key ones by comparing with the last values seen.
-#[cfg(any(windows, target_os = "macos", test))]
+/// Turns "something may have changed" notifications (registry, file watcher,
+/// D-Bus signal) into per-key ones by comparing with the last values seen.
+#[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 pub(crate) struct ChangeTracker {
     schema: Schema,
     last: HashMap<String, Option<Value>>,
     callback: ChangeCallback,
 }
 
-#[cfg(any(windows, target_os = "macos", test))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 impl ChangeTracker {
     pub(crate) fn new(
         schema: &Schema,
@@ -252,13 +252,24 @@ impl ChangeTracker {
         }
     }
 
+    /// Reports every key whose value changed.
+    #[cfg(any(windows, target_os = "macos", test))]
     pub(crate) fn refresh(&mut self, read: impl Fn(&Key) -> Option<Value>) {
-        for key in self.schema.keys.values() {
-            let current = read(key);
-            if self.last.get(&key.name) != Some(&current) {
-                self.last.insert(key.name.clone(), current);
-                (self.callback)(&key.name);
-            }
+        let names: Vec<String> = self.schema.keys.keys().cloned().collect();
+        for name in names {
+            self.refresh_key(&name, &read);
+        }
+    }
+
+    /// Reports `name` if its value changed.
+    pub(crate) fn refresh_key(&mut self, name: &str, read: impl Fn(&Key) -> Option<Value>) {
+        let Some(key) = self.schema.keys.get(name) else {
+            return;
+        };
+        let current = read(key);
+        if self.last.get(name) != Some(&current) {
+            self.last.insert(name.to_owned(), current);
+            (self.callback)(name);
         }
     }
 }

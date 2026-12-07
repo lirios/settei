@@ -15,8 +15,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
-use settei::backends::SettingsBackend;
 use settei::backends::dconf::DconfBackend;
+use settei::backends::{SettingsBackend, Watch};
 use settei::engine::{SettingsEngine, embedded_schemas};
 use settei::value::Value;
 
@@ -38,13 +38,21 @@ impl Bus {
     }
 
     fn start() -> Option<Self> {
+        Self::start_sharing(None)
+    }
+
+    /// A bus whose writer stores into `config`, or into a directory of its own.
+    fn start_sharing(config: Option<&Path>) -> Option<Self> {
         let installed = Path::new("/usr/share/dbus-1/services/ca.desrt.dconf.service").exists()
             && Command::new("dconf").arg("help").output().is_ok();
         if !installed {
             return None;
         }
         let home = tempfile::tempdir().unwrap();
-        std::fs::create_dir(home.path().join("config")).unwrap();
+        match config {
+            Some(config) => std::os::unix::fs::symlink(config, home.path().join("config")).unwrap(),
+            None => std::fs::create_dir(home.path().join("config")).unwrap(),
+        }
         std::fs::DirBuilder::new()
             .mode(0o700)
             .create(home.path().join("runtime"))
@@ -90,14 +98,18 @@ impl Bus {
     fn engine(&self) -> SettingsEngine {
         let backend =
             DconfBackend::with_bus(Some(self.address.clone()), self.config().join("dconf/user"));
-        SettingsEngine::with_backend(
-            &embedded_schemas(),
-            "org.example.desktop.interface",
-            None,
-            Arc::new(backend) as Arc<dyn SettingsBackend>,
-        )
-        .unwrap()
+        engine_with(backend)
     }
+}
+
+fn engine_with(backend: DconfBackend) -> SettingsEngine {
+    SettingsEngine::with_backend(
+        &embedded_schemas(),
+        "org.example.desktop.interface",
+        None,
+        Arc::new(backend) as Arc<dyn SettingsBackend>,
+    )
+    .unwrap()
 }
 
 impl Drop for Bus {
@@ -165,12 +177,79 @@ fn reads_writes_resets_and_notifies() {
     assert_eq!(engine.get("cursor-size").unwrap(), Value::Int32(32));
     assert_eq!(bus.dconf(&["read", &path("cursor-size")]), "");
 
-    // Resetting a whole directory reports every key below it.
+    // Each change is reported once, although the signal and the file both tell.
+    assert!(changes.recv_timeout(Duration::from_millis(500)).is_err());
+
+    // Resetting a whole directory reports every key that had a value below it.
     bus.dconf(&["reset", "-f", "/org/example/"]);
     let mut keys: Vec<String> =
         std::iter::from_fn(|| changes.recv_timeout(Duration::from_millis(500)).ok()).collect();
     keys.sort();
-    let mut all: Vec<String> = engine.schema().keys.keys().cloned().collect();
-    all.sort();
-    assert_eq!(keys, all);
+    assert_eq!(
+        keys,
+        [
+            "clock-show-seconds",
+            "color-scheme",
+            "favorite-apps",
+            "font-name",
+            "idle-delay",
+            "last-login",
+            "launch-count",
+            "text-scaling-factor",
+        ]
+    );
+}
+
+fn watch_changes(engine: &SettingsEngine) -> (Watch, mpsc::Receiver<String>) {
+    let (sender, changes) = mpsc::channel();
+    let watch = engine
+        .watch(Arc::new(move |key: &str| {
+            let _ = sender.send(key.to_owned());
+        }))
+        .unwrap();
+    (watch, changes)
+}
+
+/// `Notify` stays on the writer's bus, as with `dbus-run-session`.
+#[test]
+fn notices_writes_made_through_another_bus() {
+    let Some(bus) = Bus::start() else {
+        eprintln!("SKIPPED: dbus-daemon or dconf is not installed");
+        return;
+    };
+    let other = Bus::start_sharing(Some(&bus.config())).unwrap();
+    let engine = bus.engine();
+    // The database does not exist yet.
+    let (_watch, changes) = watch_changes(&engine);
+    let path = "/org/example/desktop/interface/cursor-size";
+
+    for (args, expected) in [
+        (&["write", path, "48"][..], 48),
+        (&["write", path, "64"][..], 64),
+        (&["reset", path][..], 32),
+    ] {
+        other.dconf(args);
+        let change = changes.recv_timeout(Duration::from_secs(10));
+        assert_eq!(change.as_deref(), Ok("cursor-size"), "{args:?}");
+        assert_eq!(engine.get("cursor-size").unwrap(), Value::Int32(expected));
+    }
+    assert!(changes.recv_timeout(Duration::from_millis(500)).is_err());
+}
+
+#[test]
+fn watches_the_database_without_a_bus() {
+    let Some(bus) = Bus::start() else {
+        eprintln!("SKIPPED: dbus-daemon or dconf is not installed");
+        return;
+    };
+    let backend = DconfBackend::with_bus(
+        Some("unix:path=/nonexistent".into()),
+        bus.config().join("dconf/user"),
+    );
+    let engine = engine_with(backend);
+    let (_watch, changes) = watch_changes(&engine);
+
+    bus.dconf(&["write", "/org/example/desktop/interface/cursor-size", "48"]);
+    let change = changes.recv_timeout(Duration::from_secs(10));
+    assert_eq!(change.as_deref(), Ok("cursor-size"));
 }

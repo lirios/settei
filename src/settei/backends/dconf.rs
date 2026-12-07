@@ -7,19 +7,28 @@
 //! `Notify` signal. Like libdconf, reads go straight to the GVDB database in
 //! `$XDG_CONFIG_HOME/dconf/user`. Only that user database is consulted;
 //! `DCONF_PROFILE`, system databases and locks are not.
+//!
+//! `Notify` only reaches the bus of the writer that made the change, while the
+//! database may be shared with writers on other buses (`dbus-run-session`,
+//! nested sessions). So the database file is watched as well.
 
 use std::collections::HashMap;
+use std::fs;
 use std::io::ErrorKind;
-use std::path::PathBuf;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use zbus::MatchRule;
 use zbus::blocking::{Connection, MessageIterator, connection};
 use zbus::message::Type;
 
-use super::{BackendError, ChangeCallback, SettingsBackend, Subscribers, Watch, lock};
+use super::{
+    BackendError, ChangeCallback, ChangeTracker, SettingsBackend, Subscribers, Watch, lock,
+};
 use crate::schema::{Key, Schema};
 use crate::value::{Value, ValueType};
 
@@ -35,6 +44,8 @@ pub struct DconfBackend {
     connection: Mutex<Option<Connection>>,
     subscribers: Subscribers,
     listening: Arc<AtomicBool>,
+    /// Shared by all subscriptions: inotify instances are limited per user.
+    file_watcher: Mutex<Option<RecommendedWatcher>>,
     /// Serialises listener start-up.
     startup: Mutex<()>,
 }
@@ -64,6 +75,7 @@ impl DconfBackend {
             connection: Mutex::new(None),
             subscribers: Subscribers::default(),
             listening: Arc::new(AtomicBool::new(false)),
+            file_watcher: Mutex::new(None),
             startup: Mutex::new(()),
         }
     }
@@ -151,24 +163,62 @@ impl DconfBackend {
         self.listening.store(true, Ordering::SeqCst);
         Ok(())
     }
+
+    /// Starts watching the database file, once.
+    fn watch_file(&self) -> Result<(), BackendError> {
+        let mut watcher = lock(&self.file_watcher);
+        if watcher.is_some() {
+            return Ok(());
+        }
+        let (Some(directory), Some(name)) = (self.database.parent(), self.database.file_name())
+        else {
+            return Err(BackendError("the database path names no file".into()));
+        };
+        // Before the first write there may be nothing to watch yet.
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(directory)
+            .map_err(BackendError::new)?;
+
+        let subscribers = self.subscribers.clone();
+        let name = name.to_owned();
+        let mut new = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+            let Ok(event) = event else { return };
+            // Our own reads are access events.
+            if !event.kind.is_access() && event.paths.iter().any(|p| p.file_name() == Some(&name)) {
+                subscribers.dispatch("/");
+            }
+        })
+        .map_err(BackendError::new)?;
+        // The directory, because the file is replaced rather than rewritten.
+        new.watch(directory, RecursiveMode::NonRecursive)
+            .map_err(BackendError::new)?;
+        *watcher = Some(new);
+        Ok(())
+    }
+}
+
+fn read_key(database: &Path, path: &str, key: &Key) -> Result<Option<Value>, BackendError> {
+    // The writer replaces the file atomically, so reopening it is enough.
+    let file = match gvdb::read::File::from_file(database) {
+        Ok(file) => file,
+        Err(gvdb::read::Error::Io(error, _)) if error.kind() == ErrorKind::NotFound => {
+            return Ok(None);
+        }
+        Err(error) => return Err(BackendError::new(error)),
+    };
+    let table = file.hash_table().map_err(BackendError::new)?;
+    match table.get_value(&format!("{path}{}", key.name)) {
+        Ok(value) => Ok(from_variant(key.value_type, &value)),
+        Err(gvdb::read::Error::KeyNotFound(_)) => Ok(None),
+        Err(error) => Err(BackendError::new(error)),
+    }
 }
 
 impl SettingsBackend for DconfBackend {
     fn read(&self, schema: &Schema, key: &Key) -> Result<Option<Value>, BackendError> {
-        // The writer replaces the file atomically, so reopening it is enough.
-        let file = match gvdb::read::File::from_file(&self.database) {
-            Ok(file) => file,
-            Err(gvdb::read::Error::Io(error, _)) if error.kind() == ErrorKind::NotFound => {
-                return Ok(None);
-            }
-            Err(error) => return Err(BackendError::new(error)),
-        };
-        let table = file.hash_table().map_err(BackendError::new)?;
-        match table.get_value(&format!("{}{}", schema.path, key.name)) {
-            Ok(value) => Ok(from_variant(key.value_type, &value)),
-            Err(gvdb::read::Error::KeyNotFound(_)) => Ok(None),
-            Err(error) => Err(BackendError::new(error)),
-        }
+        read_key(&self.database, &schema.path, key)
     }
 
     fn write(&self, schema: &Schema, key: &Key, value: &Value) -> Result<(), BackendError> {
@@ -181,8 +231,34 @@ impl SettingsBackend for DconfBackend {
     }
 
     fn watch(&self, schema: &Schema, callback: ChangeCallback) -> Result<Watch, BackendError> {
-        self.listen()?;
-        Ok(self.subscribers.add(schema, callback))
+        // Either source is enough, e.g. there may be no bus at all.
+        let signals = self.listen();
+        let file = self.watch_file();
+        if let (Err(error), Err(_)) = (signals, file) {
+            return Err(error);
+        }
+
+        let read = {
+            let database = self.database.clone();
+            let path = schema.path.clone();
+            move |key: &Key| read_key(&database, &path, key).ok().flatten()
+        };
+        // Held until the first snapshot exists, so early events wait for it.
+        // Both sources report a change; the tracker passes it on once.
+        let tracker: Arc<Mutex<Option<ChangeTracker>>> = Arc::new(Mutex::new(None));
+        let mut first = lock(&tracker);
+        let shared = tracker.clone();
+        let reread = read.clone();
+        let watch = self.subscribers.add(
+            schema,
+            Arc::new(move |name: &str| {
+                if let Some(tracker) = lock(&shared).as_mut() {
+                    tracker.refresh_key(name, &reread);
+                }
+            }),
+        );
+        *first = Some(ChangeTracker::new(schema, callback, &read));
+        Ok(watch)
     }
 }
 

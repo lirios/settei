@@ -207,7 +207,7 @@ if it is not opaque.
 
 | Platform | Location | External changes |
 |----------|----------|------------------|
-| Linux    | dconf, user database | `ca.desrt.dconf.Writer.Notify` |
+| Linux    | dconf, user database | `ca.desrt.dconf.Writer.Notify` and a file watcher |
 | Windows  | `HKCU\Software\<Organization>\<Application>\<path>` | `RegNotifyChangeKeyValue` |
 | macOS    | `~/Library/Preferences/<schema id>.plist` | file watcher |
 
@@ -217,7 +217,9 @@ if it is not opaque.
   `uint64`, `double`, `string` and `stringlist` are stored as `b i u x t d s as`,
   and colors as `s`. The `dconf` tool shows and takes GVariant text.
   dconf's D-Bus writer has no read method, so values are read from
-  `$XDG_CONFIG_HOME/dconf/user`. `DCONF_PROFILE`, system databases and locks
+  `$XDG_CONFIG_HOME/dconf/user`. That file is watched too, because the signal
+  stays on the writer's bus: changes made from outside a `dbus-run-session` or
+  a nested session still arrive. `DCONF_PROFILE`, system databases and locks
   are ignored. Writes are synchronous D-Bus calls on the calling thread.
 - **Windows**: the keys are those of `QSettings`, with the schema path as a
   subkey. The organization is `QCoreApplication::organizationName()`, or
