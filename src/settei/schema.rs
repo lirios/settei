@@ -158,8 +158,8 @@ impl Key {
         if value.value_type() != self.value_type {
             return Err(format!(
                 "expected type '{}', got '{}'",
-                self.value_type.signature(),
-                value.value_type().signature()
+                self.value_type.name(),
+                value.value_type().name()
             ));
         }
         match value {
@@ -376,7 +376,7 @@ impl CompiledSchemas {
         if !seen.insert((id.to_owned(), name.to_owned())) {
             return Err(format!("'{name}' is overridden twice in this file"));
         }
-        let value = Value::parse(key.value_type, text)
+        let value = Value::parse(key.value_type, text.trim())
             .and_then(|value| key.validate(&value).map(|()| value))
             .map_err(|e| format!("{id} {name}: {e}"))?;
         // A vendor override replaces the default for every locale.
@@ -497,11 +497,11 @@ struct XmlKey {
     #[serde(rename = "@name")]
     name: String,
     #[serde(rename = "@type")]
-    signature: Option<String>,
+    type_name: Option<String>,
     #[serde(rename = "@enum")]
     enum_id: Option<String>,
     #[serde(rename = "default", default)]
-    defaults: Vec<XmlText>,
+    defaults: Vec<XmlDefault>,
     #[serde(rename = "summary", default)]
     summaries: Vec<XmlText>,
     #[serde(rename = "description", default)]
@@ -521,6 +521,22 @@ struct XmlText {
     _context: Option<String>,
     #[serde(rename = "$text", default)]
     text: String,
+}
+
+/// A scalar default is text; a string list is a sequence of `<item>`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct XmlDefault {
+    #[serde(rename = "@xml:lang")]
+    lang: Option<String>,
+    #[serde(rename = "@l10n")]
+    _l10n: Option<String>,
+    #[serde(rename = "@context")]
+    _context: Option<String>,
+    #[serde(rename = "$text", default)]
+    text: String,
+    #[serde(rename = "item", default)]
+    items: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -715,42 +731,67 @@ fn normalize_whitespace(text: &str) -> String {
 }
 
 /// Splits repeated elements into the untagged one and the per-language ones.
-fn localized(tag: &str, elements: Vec<XmlText>) -> Result<LocalizedText, String> {
-    let mut out = LocalizedText::default();
-    for element in elements {
-        // A default is GVariant text, where inner whitespace may be significant.
-        let text = if tag == "default" {
-            element.text.trim().to_owned()
-        } else {
-            normalize_whitespace(&element.text)
-        };
-        let lang = element
-            .lang
+fn by_language<T>(
+    tag: &str,
+    elements: impl IntoIterator<Item = (Option<String>, T)>,
+) -> Result<(Option<T>, BTreeMap<String, T>), String> {
+    let mut untagged = None;
+    let mut translations = BTreeMap::new();
+    for (lang, element) in elements {
+        let lang = lang
             .map(|l| l.trim().replace('_', "-").to_lowercase())
             .filter(|l| !l.is_empty());
         match lang {
             Some(lang) => {
-                if out.translations.insert(lang.clone(), text).is_some() {
+                if translations.insert(lang.clone(), element).is_some() {
                     return Err(format!("duplicate <{tag} xml:lang=\"{lang}\">"));
                 }
             }
             None => {
-                if out.untagged.replace(text).is_some() {
+                if untagged.replace(element).is_some() {
                     return Err(format!("duplicate <{tag}> without xml:lang"));
                 }
             }
         }
     }
-    Ok(out)
+    Ok((untagged, translations))
+}
+
+/// Summaries and descriptions.
+fn localized(tag: &str, elements: Vec<XmlText>) -> Result<LocalizedText, String> {
+    let elements = elements
+        .into_iter()
+        .map(|e| (e.lang, normalize_whitespace(&e.text)));
+    let (untagged, translations) = by_language(tag, elements)?;
+    Ok(LocalizedText {
+        untagged,
+        translations,
+    })
+}
+
+/// The value of a `<default>`, checked against the key's constraints.
+fn parse_default(key: &Key, xml: XmlDefault) -> Result<Value, String> {
+    let value = if key.value_type == ValueType::StringArray {
+        if !xml.text.trim().is_empty() {
+            return Err("write each string of the list in an <item>".into());
+        }
+        Value::StringArray(xml.items)
+    } else {
+        if !xml.items.is_empty() {
+            return Err("<item> is only allowed for type 'stringlist'".into());
+        }
+        Value::parse(key.value_type, &xml.text)?
+    };
+    key.validate(&value)?;
+    Ok(value)
 }
 
 fn build_key(xml: XmlKey, enums: &BTreeMap<String, Vec<String>>) -> Result<Key, String> {
     check_key_name(&xml.name)?;
 
-    let (value_type, mut choices) = match (&xml.signature, &xml.enum_id) {
-        (Some(signature), None) => (
-            ValueType::from_signature(signature)
-                .ok_or_else(|| format!("unsupported type '{signature}'"))?,
+    let (value_type, mut choices) = match (&xml.type_name, &xml.enum_id) {
+        (Some(name), None) => (
+            ValueType::from_name(name).ok_or_else(|| format!("unsupported type '{name}'"))?,
             None,
         ),
         (None, Some(enum_id)) => (
@@ -770,7 +811,7 @@ fn build_key(xml: XmlKey, enums: &BTreeMap<String, Vec<String>>) -> Result<Key, 
         if !value_type.is_numeric() {
             return Err(format!(
                 "<range> is not allowed for type '{}'",
-                value_type.signature()
+                value_type.name()
             ));
         }
         let bound = |text: Option<String>| {
@@ -798,7 +839,7 @@ fn build_key(xml: XmlKey, enums: &BTreeMap<String, Vec<String>>) -> Result<Key, 
         if !matches!(value_type, ValueType::String | ValueType::StringArray) {
             return Err(format!(
                 "<choices> is not allowed for type '{}'",
-                value_type.signature()
+                value_type.name()
             ));
         }
         let mut list = Vec::new();
@@ -816,10 +857,9 @@ fn build_key(xml: XmlKey, enums: &BTreeMap<String, Vec<String>>) -> Result<Key, 
 
     let summary = localized("summary", xml.summaries)?;
     let description = localized("description", xml.descriptions)?;
-    let default_texts = localized("default", xml.defaults)?;
-    let untagged = default_texts
-        .untagged
-        .ok_or("a <default> without xml:lang is required")?;
+    let defaults = xml.defaults.into_iter().map(|d| (d.lang.clone(), d));
+    let (untagged, translations) = by_language("default", defaults)?;
+    let untagged = untagged.ok_or("a <default> without xml:lang is required")?;
 
     let mut key = Key {
         name: xml.name,
@@ -834,13 +874,10 @@ fn build_key(xml: XmlKey, enums: &BTreeMap<String, Vec<String>>) -> Result<Key, 
         enum_id: xml.enum_id,
     };
 
-    let parse_default = |key: &Key, text: &str| {
-        Value::parse(key.value_type, text).and_then(|value| key.validate(&value).map(|()| value))
-    };
-    key.default = parse_default(&key, &untagged).map_err(|e| format!("<default>: {e}"))?;
-    for (lang, text) in default_texts.translations {
-        let value = parse_default(&key, &text)
-            .map_err(|e| format!("<default xml:lang=\"{lang}\">: {e}"))?;
+    key.default = parse_default(&key, untagged).map_err(|e| format!("<default>: {e}"))?;
+    for (lang, xml) in translations {
+        let value =
+            parse_default(&key, xml).map_err(|e| format!("<default xml:lang=\"{lang}\">: {e}"))?;
         key.localized_defaults.insert(lang, value);
     }
     Ok(key)
@@ -858,25 +895,25 @@ mod tests {
     <value nick="on" value="1"/>
   </enum>
   <schema id="org.test" path="/org/test/">
-    <key name="greeting" type="s">
+    <key name="greeting" type="string">
       <summary>Greeting &amp; salute</summary>
-      <default>'Hello'</default>
+      <default>Hello</default>
       <summary xml:lang="it">Saluto</summary>
-      <default xml:lang="it">'Ciao'</default>
+      <default xml:lang="it">Ciao</default>
       <summary xml:lang="it_CH">Saluto svizzero</summary>
-      <default xml:lang="fr-FR">'Salut'</default>
+      <default xml:lang="fr-FR">Salut</default>
       <description>Shown at login</description>
     </key>
-    <key name="mode" enum="org.test.Mode"><default>'off'</default></key>
-    <key name="size" type="i"><default>24</default><range min="16" max="96"/></key>
-    <key name="accent-color" type="s">
-      <default>'blue'</default>
+    <key name="mode" enum="org.test.Mode"><default>off</default></key>
+    <key name="size" type="int"><default>24</default><range min="16" max="96"/></key>
+    <key name="accent-color" type="string">
+      <default>blue</default>
       <choices><choice value="blue"/><choice value="green"/></choices>
     </key>
-    <key name="apps" type="as"><default>['a']</default></key>
-    <key name="big" type="t"><default>uint64 18446744073709551615</default></key>
-    <key name="ratio" type="d"><default>1.5</default><range min="0.5"/></key>
-    <key name="tint" type="color"><default>'#336688'</default></key>
+    <key name="apps" type="stringlist"><default><item>a</item></default></key>
+    <key name="big" type="uint64"><default>18446744073709551615</default></key>
+    <key name="ratio" type="double"><default>1.5</default><range min="0.5"/></key>
+    <key name="tint" type="color"><default>#336688</default></key>
   </schema>
 </schemalist>"#;
 
@@ -956,7 +993,7 @@ mod tests {
     fn strips_indentation_from_descriptions_only() {
         let compiled = compile(
             &schema_with(
-                "<key name=\"k\" type=\"s\"><default>'a   b'</default><description>\n\
+                "<key name=\"k\" type=\"string\"><default>a   b</default><description>\n\
                  \t  One\n      sentence.\n\n      Another.\n    </description></key>",
             ),
             true,
@@ -968,6 +1005,61 @@ mod tests {
             Some("One sentence.\n\nAnother.")
         );
         assert_eq!(key.default, Value::String("a   b".into()));
+    }
+
+    #[test]
+    fn takes_string_defaults_verbatim() {
+        for (xml, expected) in [
+            ("<default></default>", ""),
+            ("<default/>", ""),
+            ("<default>  padded  </default>", "  padded  "),
+            // The XML reader drops text that is only whitespace.
+            ("<default>   </default>", ""),
+            ("<default>'quoted'</default>", "'quoted'"),
+            ("<default> a &amp; &lt;b&gt; </default>", " a & <b> "),
+            ("<default><![CDATA[ <c> ]]></default>", " <c> "),
+        ] {
+            let compiled = compile(
+                &schema_with(&format!(r#"<key name="k" type="string">{xml}</key>"#)),
+                true,
+            )
+            .unwrap();
+            let default = &key(&compiled, "k").default;
+            assert_eq!(*default, Value::String(expected.into()), "{xml}");
+        }
+    }
+
+    #[test]
+    fn reads_string_lists_from_items() {
+        for (xml, expected) in [
+            ("<default/>", vec![]),
+            ("<default>\n  </default>", vec![]),
+            (
+                "<default>\n  <item>a, b</item>\n  <item/>\n  <item> c </item>\n  <item> </item>\n</default>",
+                vec!["a, b", "", " c ", " "],
+            ),
+        ] {
+            let compiled = compile(
+                &schema_with(&format!(r#"<key name="k" type="stringlist">{xml}</key>"#)),
+                true,
+            )
+            .unwrap();
+            let expected = expected.into_iter().map(String::from).collect();
+            let default = &key(&compiled, "k").default;
+            assert_eq!(*default, Value::StringArray(expected), "{xml:?}");
+        }
+
+        let message = error_of(r#"<key name="k" type="stringlist"><default>a</default></key>"#);
+        assert!(message.contains("<item>"), "{message}");
+        let message =
+            error_of(r#"<key name="k" type="string"><default><item>a</item></default></key>"#);
+        assert!(message.contains("only allowed"), "{message}");
+    }
+
+    #[test]
+    fn rejects_gvariant_type_names() {
+        let message = error_of(r#"<key name="k" type="s"><default>a</default></key>"#);
+        assert!(message.contains("unsupported type 's'"), "{message}");
     }
 
     #[test]
@@ -988,16 +1080,16 @@ mod tests {
     #[test]
     fn rejects_duplicate_languages() {
         for tag in ["summary", "description", "default"] {
-            let value = "'a'";
+            let value = "a";
             let message = error_of(&format!(
-                r#"<key name="k" type="s"><default>'a'</default>
+                r#"<key name="k" type="string"><default>a</default>
                    <{tag} xml:lang="it-IT">{value}</{tag}>
                    <{tag} xml:lang="it_it">{value}</{tag}></key>"#
             ));
             assert!(message.contains("duplicate"), "{tag}: {message}");
         }
         let message = error_of(
-            r#"<key name="k" type="s"><default>'a'</default><default>'b'</default></key>"#,
+            r#"<key name="k" type="string"><default>a</default><default>b</default></key>"#,
         );
         assert!(message.contains("duplicate <default>"), "{message}");
     }
@@ -1006,57 +1098,57 @@ mod tests {
     fn validates_ranges_and_choices() {
         for (xml, expected) in [
             (
-                r#"<key name="k" type="i"><default>5</default><range min="10"/></key>"#,
+                r#"<key name="k" type="int"><default>5</default><range min="10"/></key>"#,
                 "below the minimum",
             ),
             (
-                r#"<key name="k" type="u"><default>50</default><range max="10"/></key>"#,
+                r#"<key name="k" type="uint"><default>50</default><range max="10"/></key>"#,
                 "above the maximum",
             ),
             (
-                r#"<key name="k" type="i"><default>5</default><range min="9" max="1"/></key>"#,
+                r#"<key name="k" type="int"><default>5</default><range min="9" max="1"/></key>"#,
                 "greater than max",
             ),
             (
-                r#"<key name="k" type="s"><default>'a'</default><range min="1"/></key>"#,
+                r#"<key name="k" type="string"><default>a</default><range min="1"/></key>"#,
                 "not allowed",
             ),
             (
-                r#"<key name="k" type="s"><default>'z'</default><choices><choice value="a"/></choices></key>"#,
+                r#"<key name="k" type="string"><default>z</default><choices><choice value="a"/></choices></key>"#,
                 "allowed choices",
             ),
             (
-                r#"<key name="k" type="as"><default>['a','z']</default><choices><choice value="a"/></choices></key>"#,
+                r#"<key name="k" type="stringlist"><default><item>a</item><item>z</item></default><choices><choice value="a"/></choices></key>"#,
                 "allowed choices",
             ),
             (
-                r#"<key name="k" type="i"><default>1</default><range min="0"/><default xml:lang="it">-1</default></key>"#,
+                r#"<key name="k" type="int"><default>1</default><range min="0"/><default xml:lang="it">-1</default></key>"#,
                 "xml:lang=\"it\"",
             ),
             (
-                r#"<key name="k" type="color"><default>'red'</default></key>"#,
+                r#"<key name="k" type="color"><default>red</default></key>"#,
                 "not a color",
             ),
             (
-                r#"<key name="k" type="color"><default>'#12345'</default></key>"#,
+                r#"<key name="k" type="color"><default>#12345</default></key>"#,
                 "not a color",
             ),
-            (r#"<key name="k" type="i"></key>"#, "is required"),
+            (r#"<key name="k" type="int"></key>"#, "is required"),
             (
                 r#"<key name="k" type="a{ss}"><default>{}</default></key>"#,
                 "unsupported type",
             ),
             (r#"<key name="k"><default>1</default></key>"#, "exactly one"),
             (
-                r#"<key name="k" enum="nope"><default>'a'</default></key>"#,
+                r#"<key name="k" enum="nope"><default>a</default></key>"#,
                 "unknown enum",
             ),
             (
-                r#"<key name="Bad_Name" type="i"><default>1</default></key>"#,
+                r#"<key name="Bad_Name" type="int"><default>1</default></key>"#,
                 "invalid key name",
             ),
             (
-                r#"<key name="k" type="i"><default>1</default><rnage min="0"/></key>"#,
+                r#"<key name="k" type="int"><default>1</default><rnage min="0"/></key>"#,
                 "unknown field",
             ),
         ] {
@@ -1104,7 +1196,7 @@ mod tests {
         .unwrap();
         fs::write(
             dir.path().join("10_first.settei.override"),
-            "# vendor\n[org.test]\nsize = 32\ngreeting='Hey'\n",
+            "# vendor\n[org.test]\nsize = 32\ngreeting=Hey\n",
         )
         .unwrap();
         let compiled = CompiledSchemas::compile_dir(dir.path(), true).unwrap();
@@ -1119,7 +1211,7 @@ mod tests {
     fn validates_overrides() {
         for (text, expected) in [
             ("[org.test]\nsize=200\n", "above the maximum"),
-            ("[org.test]\naccent-color='red'\n", "allowed choices"),
+            ("[org.test]\naccent-color=red\n", "allowed choices"),
             ("[org.test]\nsize='big'\n", "not a valid"),
             ("[org.test]\nnope=1\n", "has no key"),
             ("[org.nope]\nsize=20\n", "unknown schema"),

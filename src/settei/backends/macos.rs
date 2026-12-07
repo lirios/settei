@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use notify::{RecursiveMode, Watcher};
 use plist::{Dictionary, Value as Plist};
 
-use super::{lock, BackendError, ChangeCallback, ChangeTracker, SettingsBackend, Watch};
+use super::{BackendError, ChangeCallback, ChangeTracker, SettingsBackend, Watch, lock};
 use crate::schema::{Key, Schema};
 use crate::value::{Value, ValueType};
 
@@ -253,5 +253,22 @@ mod tests {
             Ok("k-s")
         );
         assert!(changes.recv_timeout(Duration::from_millis(200)).is_err());
+    }
+
+    #[test]
+    fn every_type_keeps_its_plist_type() {
+        for (name, value) in samples() {
+            let data = to_plist(&value);
+            let native = match name {
+                "k-b" => data.as_boolean().is_some(),
+                "k-i" | "k-x" => data.as_signed_integer().is_some(),
+                "k-u" | "k-t" => data.as_unsigned_integer().is_some(),
+                "k-d" => data.as_real().is_some(),
+                "k-s" | "k-color" => data.as_string().is_some(),
+                "k-as" => data.as_array().is_some(),
+                _ => false,
+            };
+            assert!(native, "{name}: {data:?}");
+        }
     }
 }

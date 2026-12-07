@@ -15,11 +15,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use zbus::blocking::{connection, Connection, MessageIterator};
-use zbus::message::Type;
 use zbus::MatchRule;
+use zbus::blocking::{Connection, MessageIterator, connection};
+use zbus::message::Type;
 
-use super::{lock, BackendError, ChangeCallback, SettingsBackend, Subscribers, Watch};
+use super::{BackendError, ChangeCallback, SettingsBackend, Subscribers, Watch, lock};
 use crate::schema::{Key, Schema};
 use crate::value::{Value, ValueType};
 
@@ -159,7 +159,7 @@ impl SettingsBackend for DconfBackend {
         let file = match gvdb::read::File::from_file(&self.database) {
             Ok(file) => file,
             Err(gvdb::read::Error::Io(error, _)) if error.kind() == ErrorKind::NotFound => {
-                return Ok(None)
+                return Ok(None);
             }
             Err(error) => return Err(BackendError::new(error)),
         };
@@ -244,5 +244,17 @@ mod tests {
         let backend = DconfBackend::with_bus(None, dir.path().join("user"));
         let schema = crate::backends::testing::all_types();
         assert_eq!(backend.read(&schema, &schema.keys["k-b"]).unwrap(), None);
+    }
+
+    #[test]
+    fn every_type_keeps_its_gvariant_type() {
+        for (name, value) in samples() {
+            let expected = match name {
+                "k-color" => "s",
+                _ => name.trim_start_matches("k-"),
+            };
+            let variant = to_variant(&value);
+            assert_eq!(variant.value_signature().to_string(), expected, "{name}");
+        }
     }
 }

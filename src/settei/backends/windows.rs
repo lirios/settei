@@ -14,9 +14,10 @@
 //! be stored, as with `QSettings`. Without an application name, keys 1 and 3
 //! are skipped.
 //!
-//! `b`, `i`, `u` are `REG_DWORD`; `s` is `REG_SZ`; `as` is `REG_MULTI_SZ`;
-//! `x`, `t` and `d` are decimal `REG_SZ`. `REG_MULTI_SZ` cannot represent an
-//! empty string inside a list, so writing one is an error.
+//! `bool`, `int` and `uint` are `REG_DWORD`; `string` and `color` are `REG_SZ`;
+//! `stringlist` is `REG_MULTI_SZ`; `int64`, `uint64` and `double` are decimal
+//! `REG_SZ`. `REG_MULTI_SZ` cannot represent an empty string inside a list, so
+//! writing one is an error.
 //!
 //! The value mapping is platform independent so that it is tested everywhere;
 //! only the registry access is Windows specific.
@@ -117,23 +118,23 @@ pub use registry::WindowsBackend;
 mod registry {
     use std::io;
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-    use std::sync::mpsc;
     use std::sync::Arc;
+    use std::sync::mpsc;
 
     use windows_sys::Win32::Foundation::{ERROR_SUCCESS, HANDLE, WAIT_OBJECT_0};
     use windows_sys::Win32::System::Registry::{
-        RegNotifyChangeKeyValue, REG_NOTIFY_CHANGE_LAST_SET, REG_NOTIFY_CHANGE_NAME,
+        REG_NOTIFY_CHANGE_LAST_SET, REG_NOTIFY_CHANGE_NAME, RegNotifyChangeKeyValue,
     };
     use windows_sys::Win32::System::Threading::{
-        CreateEventW, SetEvent, WaitForMultipleObjects, INFINITE,
+        CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects,
     };
+    use winreg::RegKey;
     use winreg::enums::{
-        RegType, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_NOTIFY, KEY_QUERY_VALUE, KEY_SET_VALUE,
+        HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_NOTIFY, KEY_QUERY_VALUE, KEY_SET_VALUE, RegType,
     };
     use winreg::types::ToRegValue;
-    use winreg::RegKey;
 
-    use super::{decode, encode, registry_locations, split_multi_sz, Hive, RegData};
+    use super::{Hive, RegData, decode, encode, registry_locations, split_multi_sz};
     use crate::backends::{
         Application, BackendError, ChangeCallback, ChangeTracker, SettingsBackend, Watch,
     };
@@ -406,5 +407,18 @@ mod tests {
         assert!(split_multi_sz(&words("\0\0")).is_empty());
         assert!(split_multi_sz(&words("\0")).is_empty());
         assert!(split_multi_sz(&[]).is_empty());
+    }
+
+    #[test]
+    fn every_type_keeps_its_registry_type() {
+        for (name, value) in samples() {
+            let data = encode(&value).unwrap();
+            let native = match name {
+                "k-b" | "k-i" | "k-u" => matches!(data, RegData::Dword(_)),
+                "k-as" => matches!(data, RegData::MultiSz(_)),
+                _ => matches!(data, RegData::Sz(_)),
+            };
+            assert!(native, "{name}: {data:?}");
+        }
     }
 }

@@ -3,11 +3,10 @@
 Schema-based settings for Qt 6 applications, written in Rust, with a QML module
 (`Liri.Settei 1.0`) in which every key of a schema is a QML property.
 
-Settei started as a replacement for GLib's `GSettings` and borrows its schema
-language and its use of dconf, but it is an independent project. It is **not
-compatible with GLib**: it has its own API, environment variables, compiled
-schema format and schema search path, and it supports only a subset of the
-schema language.
+Settei started as a replacement for GLib's `GSettings` and borrows the shape of
+its schema language and its use of dconf, but it is an independent project. It
+is **not compatible with GLib**: it has its own API, types and value syntax,
+environment variables, compiled schema format and schema search path.
 
 ## Requirements
 
@@ -17,7 +16,7 @@ schema language.
 ## Build and test
 
 ```sh
-cargo build                 # library, rust-compile-schemas and the C++ bridge
+cargo build                 # library, settei-compile-schemas and the C++ bridge
 cargo test                  # unit and integration tests
 
 cmake -S . -B build -G Ninja
@@ -69,16 +68,18 @@ Text {
 - `reset(key)` removes the user value. `summary(key)` and `description(key)`
   are plain functions: read `locale` in a binding that must follow it.
 
-| GVariant       | JavaScript value |
-|----------------|------------------|
-| `b`            | boolean          |
-| `i u x t d`    | number           |
-| `s`, enums     | string           |
-| `as`           | array of strings |
-| `color`        | color (`QColor`) |
+| Schema type                    | `QVariant` type             | JavaScript value |
+|--------------------------------|-----------------------------|------------------|
+| `bool`                         | `bool`                      | boolean          |
+| `int`, `uint`                  | `int`, `uint`               | number           |
+| `int64`, `uint64`              | `double` (see below)        | number           |
+| `double`                       | `double`                    | number           |
+| `string`, enums                | `QString`                   | string           |
+| `stringlist`                   | `QStringList`               | array of strings |
+| `color`                        | `QColor`                    | color            |
 
-QML numbers are doubles, so `x` and `t` values beyond 2^53 are rounded when
-read. They are not written back unless QML assigns a different value.
+QML numbers are doubles, so `int64` and `uint64` values beyond 2^53 are rounded
+when read. They are not written back unless QML assigns a different value.
 
 The build-time check reads only what is written inside `Settings { }` blocks.
 It does not check how the properties are used elsewhere.
@@ -99,7 +100,8 @@ overwrite a file that was not written by Settei.
 
 ## Schema support
 
-Types `b i u x t d s as` and `color`, `<enum>`, `<range>`, `<choices>`, `xml:lang` on
+Types `bool`, `int`, `uint`, `int64`, `uint64`, `double`, `string`,
+`stringlist` and `color`, `<enum>`, `<range>`, `<choices>`, `xml:lang` on
 `<summary>`, `<description>` and `<default>` (exact locale, then language, then
 untagged), and `.settei.override` files applied in name order. An override
 replaces the default for every locale.
@@ -108,14 +110,57 @@ Not supported: other types, `<flags>`, relocatable schemas, `extends`,
 `list-of`, `<child>`, `<aliases>`, desktop-specific overrides and gettext
 translation (`gettext-domain` and `l10n` are ignored).
 
+### Values in schemas
+
+A `<default>` is plain text, without quotes or type annotations. A
+`stringlist` has one `<item>` per string:
+
+```xml
+<key name="font-name" type="string">
+  <default>Sans 11</default>
+</key>
+<key name="favorite-apps" type="stringlist">
+  <default>
+    <item>org.example.Files</item>
+    <item>org.example.Terminal</item>
+  </default>
+</key>
+```
+
+- A string is taken as written, spaces and line breaks included, so keep the
+  tags on the same line as the text. A string made only of whitespace reads as
+  empty (in an `<item>` it is kept).
+- `<default/>` is an empty string or an empty list.
+- Booleans are `true` or `false`. Numbers are decimal, and doubles finite.
+  `<range>` bounds are written the same way.
+
+### Overrides
+
+A `.settei.override` file is INI: a `[schema.id]` section, then `key=value`
+lines.
+
+```ini
+[org.example.desktop.interface]
+font-name=Inter 10
+favorite-apps=org.example.Files, org.example.Terminal
+```
+
+A list is comma separated, with `\,` for a comma and `\\` for a backslash, and
+an empty value is an empty list. Values are trimmed, so an override cannot
+express leading or trailing spaces, line breaks or a list holding one empty
+string.
+
+Schemas written for earlier versions of Settei, with types such as `s` or `as`,
+are rejected. **Check old overrides by hand**: quotes are now part of a string,
+so `font-name='Inter 10'` is accepted with its quotes.
+
 ### Colors
 
-`type="color"` is an addition to GVariant's types. Defaults, overrides and
-stored values are strings in the form `#rgb`, `#rrggbb` or `#aarrggbb`:
+Colors are written and stored as `#rgb`, `#rrggbb` or `#aarrggbb`:
 
 ```xml
 <key name="primary-color" type="color">
-  <default>'#336688'</default>
+  <default>#336688</default>
 </key>
 ```
 
@@ -133,7 +178,10 @@ if it is not opaque.
 
 `SETTEI_BACKEND=memory` selects a non-persistent backend.
 
-- **Linux**: dconf's D-Bus writer has no read method, so values are read from
+- **Linux**: dconf stores GVariant, so `bool`, `int`, `uint`, `int64`,
+  `uint64`, `double`, `string` and `stringlist` are stored as `b i u x t d s as`,
+  and colors as `s`. The `dconf` tool shows and takes GVariant text.
+  dconf's D-Bus writer has no read method, so values are read from
   `$XDG_CONFIG_HOME/dconf/user`. `DCONF_PROFILE`, system databases and locks
   are ignored. Writes are synchronous D-Bus calls on the calling thread.
 - **Windows**: the keys are those of `QSettings`, with the schema path as a
@@ -143,9 +191,11 @@ if it is not opaque.
   `HKCU\Software\<Organization>\<Application>`, then
   `HKCU\Software\<Organization>\OrganizationDefaults`, then the same two
   under `HKLM`; writes and change notifications use the first only. Without an
-  organization nothing is stored, as with `QSettings`. `x`, `t` and `d` are
-  stored as `REG_SZ`. A list containing an empty string cannot be stored.
-- **macOS**: files are accessed directly rather than through `CFPreferences`,
+  organization nothing is stored, as with `QSettings`. `bool`, `int` and `uint`
+  are stored as `REG_DWORD`, `stringlist` as `REG_MULTI_SZ`, and everything else
+  as `REG_SZ`. A list containing an empty string cannot be stored.
+- **macOS**: values are plist booleans, integers, reals, strings and arrays.
+  Files are accessed directly rather than through `CFPreferences`,
   so `cfprefsd` caching may interfere with `defaults`.
 
 ## Dependencies to watch

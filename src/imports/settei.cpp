@@ -6,8 +6,6 @@
 #include "settei/src/settei/lib.rs.h"
 
 #include <QtCore/QCoreApplication>
-#include <QtCore/QJsonArray>
-#include <QtCore/QJsonDocument>
 #include <QtCore/QLocale>
 #include <QtCore/QMetaMethod>
 #include <QtCore/QMutex>
@@ -73,63 +71,58 @@ QString systemLocale()
     return fromEnvironment.isEmpty() ? QLocale::system().name() : fromEnvironment;
 }
 
-QByteArray stringsToJson(const QStringList &strings)
+QString toQString(rust::Str string)
 {
-    return QJsonDocument(QJsonArray::fromStringList(strings)).toJson(QJsonDocument::Compact);
+    return QString::fromUtf8(string.data(), qsizetype(string.size()));
 }
 
-// A string <-> its JSON encoding.
-QByteArray stringToJson(const QString &string)
+// An engine value -> a QVariant of the type matching the key.
+QVariant toVariant(const bridge::Value &value)
 {
-    const QByteArray wrapped = stringsToJson({string});
-    return wrapped.mid(1, wrapped.size() - 2);
+    switch (bridge::value_kind(value)) {
+    case bridge::ValueKind::Bool:
+        return QVariant(bridge::value_bool(value));
+    case bridge::ValueKind::Int32:
+        return QVariant(int(bridge::value_int(value)));
+    case bridge::ValueKind::Uint32:
+        return QVariant(uint(bridge::value_uint(value)));
+    case bridge::ValueKind::Int64:
+        return QVariant(qlonglong(bridge::value_int(value)));
+    case bridge::ValueKind::Uint64:
+        return QVariant(qulonglong(bridge::value_uint(value)));
+    case bridge::ValueKind::Double:
+        return QVariant(bridge::value_double(value));
+    case bridge::ValueKind::String:
+        return QVariant(toQString(bridge::value_string(value)));
+    case bridge::ValueKind::StringList: {
+        QStringList strings;
+        const rust::Vec<rust::String> items = bridge::value_strings(value);
+        for (const rust::String &item : items)
+            strings.append(toQString(item));
+        return QVariant(strings);
+    }
+    case bridge::ValueKind::Color:
+        return QVariant::fromValue(QColor::fromString(toQString(bridge::value_string(value))));
+    }
+    return QVariant();
 }
 
-QString stringFromJson(const QByteArray &json)
-{
-    return QJsonDocument::fromJson('[' + json + ']').array().at(0).toString();
-}
+using EngineValue = std::optional<rust::Box<bridge::Value>>;
 
-// Engine JSON -> a QVariant of the type matching the key's signature.
-// Integers are parsed from the text, so 64-bit values stay exact.
-QVariant fromJson(const QString &signature, const QByteArray &json)
-{
-    if (signature == QLatin1String("b"))
-        return QVariant(json == "true");
-    if (signature == QLatin1String("i"))
-        return QVariant(json.toInt());
-    if (signature == QLatin1String("u"))
-        return QVariant(json.toUInt());
-    if (signature == QLatin1String("x"))
-        return QVariant(json.toLongLong());
-    if (signature == QLatin1String("t"))
-        return QVariant(json.toULongLong());
-    if (signature == QLatin1String("d"))
-        return QVariant(json.toDouble());
-    if (signature == QLatin1String("s"))
-        return QVariant(stringFromJson(json));
-    if (signature == QLatin1String("color"))
-        return QVariant::fromValue(QColor::fromString(stringFromJson(json)));
-    QStringList strings;
-    const QJsonArray array = QJsonDocument::fromJson(json).array();
-    for (const QJsonValue &item : array)
-        strings.append(item.toString());
-    return QVariant(strings);
-}
-
-std::optional<QByteArray> integerToJson(const QVariant &value)
+// Throws rust::Error if the number does not fit the integer kind.
+EngineValue toInteger(bridge::ValueKind kind, const QVariant &value)
 {
     switch (value.typeId()) {
     case QMetaType::Int:
     case QMetaType::Long:
     case QMetaType::LongLong:
     case QMetaType::Short:
-        return QByteArray::number(value.toLongLong());
+        return bridge::new_int(kind, value.toLongLong());
     case QMetaType::UInt:
     case QMetaType::ULong:
     case QMetaType::ULongLong:
     case QMetaType::UShort:
-        return QByteArray::number(value.toULongLong());
+        return bridge::new_uint(kind, value.toULongLong());
     case QMetaType::Double:
     case QMetaType::Float: {
         // JavaScript numbers are doubles; accept the integral ones.
@@ -137,9 +130,9 @@ std::optional<QByteArray> integerToJson(const QVariant &value)
         if (!std::isfinite(number) || std::trunc(number) != number)
             return std::nullopt;
         if (number >= -std::ldexp(1.0, 63) && number < std::ldexp(1.0, 63))
-            return QByteArray::number(static_cast<qlonglong>(number));
+            return bridge::new_int(kind, static_cast<qlonglong>(number));
         if (number >= 0 && number < std::ldexp(1.0, 64))
-            return QByteArray::number(static_cast<qulonglong>(number));
+            return bridge::new_uint(kind, static_cast<qulonglong>(number));
         return std::nullopt;
     }
     default:
@@ -147,36 +140,82 @@ std::optional<QByteArray> integerToJson(const QVariant &value)
     }
 }
 
-// A property value -> engine JSON. Deliberately does not coerce between kinds,
-// so that e.g. "5" is not stored in an integer key.
-std::optional<QByteArray> toJson(const QString &signature, QVariant value)
+bool isNumber(const QVariant &value)
+{
+    switch (value.typeId()) {
+    case QMetaType::Int:
+    case QMetaType::Long:
+    case QMetaType::LongLong:
+    case QMetaType::Short:
+    case QMetaType::UInt:
+    case QMetaType::ULong:
+    case QMetaType::ULongLong:
+    case QMetaType::UShort:
+    case QMetaType::Double:
+    case QMetaType::Float:
+        return true;
+    default:
+        return false;
+    }
+}
+
+EngineValue stringValue(const QString &string)
+{
+    const QByteArray utf8 = string.toUtf8();
+    return bridge::new_string(toRustStr(utf8));
+}
+
+EngineValue stringListValue(const QStringList &strings)
+{
+    rust::Vec<rust::String> items;
+    for (const QString &string : strings) {
+        const QByteArray utf8 = string.toUtf8();
+        items.push_back(rust::String(utf8.constData(), size_t(utf8.size())));
+    }
+    return bridge::new_strings(std::move(items));
+}
+
+// A property value -> an engine value. Deliberately does not coerce between
+// kinds, so that e.g. "5" is not stored in an integer key.
+EngineValue fromVariant(bridge::ValueKind kind, QVariant value)
 {
     if (value.metaType() == QMetaType::fromType<QJSValue>())
         value = value.value<QJSValue>().toVariant();
 
     const int type = value.typeId();
-    if (signature == QLatin1String("b")) {
+    switch (kind) {
+    case bridge::ValueKind::Bool:
         if (type != QMetaType::Bool)
             return std::nullopt;
-        return QByteArray(value.toBool() ? "true" : "false");
-    }
-    if (signature == QLatin1String("i") || signature == QLatin1String("u")
-        || signature == QLatin1String("x") || signature == QLatin1String("t")) {
-        return integerToJson(value);
-    }
-    if (signature == QLatin1String("d")) {
-        const bool numeric = type == QMetaType::Double || type == QMetaType::Float
-            || integerToJson(value).has_value();
-        if (!numeric || !std::isfinite(value.toDouble()))
+        return bridge::new_bool(value.toBool());
+    case bridge::ValueKind::Int32:
+    case bridge::ValueKind::Uint32:
+    case bridge::ValueKind::Int64:
+    case bridge::ValueKind::Uint64:
+        return toInteger(kind, value);
+    case bridge::ValueKind::Double:
+        if (!isNumber(value) || !std::isfinite(value.toDouble()))
             return std::nullopt;
-        return QByteArray::number(value.toDouble(), 'g', 17);
-    }
-    if (signature == QLatin1String("s")) {
+        return bridge::new_double(value.toDouble());
+    case bridge::ValueKind::String:
         if (type != QMetaType::QString)
             return std::nullopt;
-        return stringToJson(value.toString());
+        return stringValue(value.toString());
+    case bridge::ValueKind::StringList: {
+        if (type == QMetaType::QStringList)
+            return stringListValue(value.toStringList());
+        if (type != QMetaType::QVariantList)
+            return std::nullopt;
+        QStringList strings;
+        const QVariantList items = value.toList();
+        for (const QVariant &item : items) {
+            if (item.typeId() != QMetaType::QString)
+                return std::nullopt;
+            strings.append(item.toString());
+        }
+        return stringListValue(strings);
     }
-    if (signature == QLatin1String("color")) {
+    case bridge::ValueKind::Color: {
         // As for a QML color property, strings Qt understands are accepted.
         QColor color;
         if (type == QMetaType::QColor)
@@ -185,19 +224,10 @@ std::optional<QByteArray> toJson(const QString &signature, QVariant value)
             color = QColor::fromString(value.toString());
         if (!color.isValid())
             return std::nullopt;
-        return stringToJson(color.name(color.alpha() == 255 ? QColor::HexRgb : QColor::HexArgb));
+        const QByteArray name
+            = color.name(color.alpha() == 255 ? QColor::HexRgb : QColor::HexArgb).toLatin1();
+        return bridge::new_color(toRustStr(name));
     }
-    if (type == QMetaType::QStringList)
-        return stringsToJson(value.toStringList());
-    if (type == QMetaType::QVariantList) {
-        QStringList strings;
-        const QVariantList items = value.toList();
-        for (const QVariant &item : items) {
-            if (item.typeId() != QMetaType::QString)
-                return std::nullopt;
-            strings.append(item.toString());
-        }
-        return stringsToJson(strings);
     }
     return std::nullopt;
 }
@@ -384,8 +414,7 @@ void Settings::createProperties()
             continue;
         }
 
-        m_keys.insert(
-            key, {property, toQString(bridge::engine_key_type(engine, toRustStr(keyUtf8)))});
+        m_keys.insert(key, {property, bridge::engine_key_type(engine, toRustStr(keyUtf8))});
         insert(property, read(key));
     }
 }
@@ -393,20 +422,18 @@ void Settings::createProperties()
 // The stored value or default, as QML will hold it.
 QVariant Settings::read(const QString &key) const
 {
-    const QString signature = m_keys.value(key).signature;
     const QByteArray utf8 = key.toUtf8();
-    QByteArray json;
+    QVariant value;
     try {
-        const rust::String text = bridge::engine_get_json(*m_engine->engine, toRustStr(utf8));
-        json = QByteArray(text.data(), qsizetype(text.size()));
+        value = toVariant(*bridge::engine_get(*m_engine->engine, toRustStr(utf8)));
     } catch (const rust::Error &error) {
         qmlWarning(this) << "could not read " << key << ": " << error.what();
         return QVariant();
     }
 
-    QVariant value = fromJson(signature, json);
     // JavaScript has no 64-bit integers.
-    if (signature == QLatin1String("x") || signature == QLatin1String("t"))
+    const bridge::ValueKind kind = m_keys.value(key).kind;
+    if (kind == bridge::ValueKind::Int64 || kind == bridge::ValueKind::Uint64)
         value.convert(QMetaType::fromType<double>());
     return value;
 }
@@ -436,20 +463,19 @@ QVariant Settings::updateValue(const QString &name, const QVariant &input)
     if (!m_keys.contains(key))
         return input;
 
-    const QString signature = m_keys.value(key).signature;
-    const std::optional<QByteArray> json = toJson(signature, input);
+    const bridge::ValueKind kind = m_keys.value(key).kind;
 
     QString problem;
-    if (!json) {
-        problem = QStringLiteral("the value does not have type '%1'").arg(signature);
-    } else {
-        const QByteArray utf8 = key.toUtf8();
-        try {
-            bridge::engine_set_json(*m_engine->engine, toRustStr(utf8), toRustStr(*json));
+    try {
+        if (const EngineValue value = fromVariant(kind, input)) {
+            const QByteArray utf8 = key.toUtf8();
+            bridge::engine_set(*m_engine->engine, toRustStr(utf8), **value);
             return read(key);
-        } catch (const rust::Error &error) {
-            problem = QString::fromUtf8(error.what());
         }
+        problem = QStringLiteral("the value does not have type '%1'")
+                      .arg(toQString(bridge::kind_name(kind)));
+    } catch (const rust::Error &error) {
+        problem = QString::fromUtf8(error.what());
     }
     qmlWarning(this) << "could not save " << name << ": " << problem;
 

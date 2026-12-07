@@ -269,11 +269,11 @@ private Q_SLOTS:
         QVERIFY(s->setProperty("accentColor", "pink"));
         QCOMPARE(s->property("accentColor").toString(), QStringLiteral("purple"));
 
-        expectWarning("does not have type 'u'");
+        expectWarning("does not have type 'uint'");
         QVERIFY(s->setProperty("idleDelay", "ninety"));
         QCOMPARE(s->property("idleDelay").toInt(), 300);
 
-        expectWarning("does not have type 'u'");
+        expectWarning("does not have type 'uint'");
         QVERIFY(s->setProperty("idleDelay", 1.5));
         QCOMPARE(s->property("idleDelay").toInt(), 300);
     }

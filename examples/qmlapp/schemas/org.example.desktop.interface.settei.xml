@@ -12,7 +12,7 @@
 
   <schema id="org.example.desktop.interface" path="/org/example/desktop/interface/">
     <key name="color-scheme" enum="org.example.desktop.ColorScheme">
-      <default>'default'</default>
+      <default>default</default>
       <summary>Color scheme</summary>
       <summary xml:lang="it">Schema di colori</summary>
       <summary xml:lang="fr">Jeu de couleurs</summary>
@@ -21,8 +21,8 @@
       <description xml:lang="fr">Apparence préférée des applications</description>
     </key>
 
-    <key name="accent-color" type="s">
-      <default>'blue'</default>
+    <key name="accent-color" type="string">
+      <default>blue</default>
       <summary>Accent color</summary>
       <summary xml:lang="it">Colore di risalto</summary>
       <summary xml:lang="fr">Couleur d'accentuation</summary>
@@ -38,7 +38,7 @@
     </key>
 
     <key name="highlight-color" type="color">
-      <default>'#336688'</default>
+      <default>#336688</default>
       <summary>Highlight color</summary>
       <summary xml:lang="it">Colore di evidenziazione</summary>
       <summary xml:lang="fr">Couleur de surbrillance</summary>
@@ -47,7 +47,7 @@
       <description xml:lang="fr">Arrière-plan du texte sélectionné</description>
     </key>
 
-    <key name="clock-show-seconds" type="b">
+    <key name="clock-show-seconds" type="bool">
       <default>false</default>
       <summary>Show seconds in the clock</summary>
       <summary xml:lang="it">Mostra i secondi nell'orologio</summary>
@@ -57,7 +57,7 @@
       <description xml:lang="fr">Inclure les secondes dans l'horloge du tableau de bord</description>
     </key>
 
-    <key name="cursor-size" type="i">
+    <key name="cursor-size" type="int">
       <default>24</default>
       <summary>Cursor size</summary>
       <summary xml:lang="it">Dimensione del puntatore</summary>
@@ -68,7 +68,7 @@
       <range min="16" max="96"/>
     </key>
 
-    <key name="text-scaling-factor" type="d">
+    <key name="text-scaling-factor" type="double">
       <default>1.0</default>
       <summary>Text scaling factor</summary>
       <summary xml:lang="it">Fattore di scala del testo</summary>
@@ -79,8 +79,8 @@
       <range min="0.5" max="3.0"/>
     </key>
 
-    <key name="font-name" type="s">
-      <default>'Sans 11'</default>
+    <key name="font-name" type="string">
+      <default>Sans 11</default>
       <summary>Interface font</summary>
       <summary xml:lang="it">Carattere dell'interfaccia</summary>
       <summary xml:lang="fr">Police de l'interface</summary>
@@ -89,10 +89,10 @@
       <description xml:lang="fr">Police par défaut de l'interface</description>
     </key>
 
-    <key name="greeting" type="s">
-      <default>'Welcome'</default>
-      <default xml:lang="it">'Benvenuto'</default>
-      <default xml:lang="fr">'Bienvenue'</default>
+    <key name="greeting" type="string">
+      <default>Welcome</default>
+      <default xml:lang="it">Benvenuto</default>
+      <default xml:lang="fr">Bienvenue</default>
       <summary>Greeting</summary>
       <summary xml:lang="it">Saluto</summary>
       <summary xml:lang="fr">Message d'accueil</summary>
@@ -101,8 +101,11 @@
       <description xml:lang="fr">Message affiché à la connexion, à valeur par défaut traduite</description>
     </key>
 
-    <key name="favorite-apps" type="as">
-      <default>['org.example.Files', 'org.example.Terminal']</default>
+    <key name="favorite-apps" type="stringlist">
+      <default>
+        <item>org.example.Files</item>
+        <item>org.example.Terminal</item>
+      </default>
       <summary>Favorite applications</summary>
       <summary xml:lang="it">Applicazioni preferite</summary>
       <summary xml:lang="fr">Applications favorites</summary>
@@ -111,8 +114,8 @@
       <description xml:lang="fr">Applications épinglées au lanceur</description>
     </key>
 
-    <key name="idle-delay" type="u">
-      <default>uint32 300</default>
+    <key name="idle-delay" type="uint">
+      <default>300</default>
       <summary>Idle delay</summary>
       <summary xml:lang="it">Ritardo di inattività</summary>
       <summary xml:lang="fr">Délai d'inactivité</summary>
@@ -122,8 +125,8 @@
       <range max="3600"/>
     </key>
 
-    <key name="launch-count" type="t">
-      <default>uint64 0</default>
+    <key name="launch-count" type="uint64">
+      <default>0</default>
       <summary>Launch count</summary>
       <summary xml:lang="it">Numero di avvii</summary>
       <summary xml:lang="fr">Nombre de lancements</summary>
@@ -132,8 +135,8 @@
       <description xml:lang="fr">Nombre de démarrages de la démonstration</description>
     </key>
 
-    <key name="last-login" type="x">
-      <default>int64 0</default>
+    <key name="last-login" type="int64">
+      <default>0</default>
       <summary>Last login</summary>
       <summary xml:lang="it">Ultimo accesso</summary>
       <summary xml:lang="fr">Dernière connexion</summary>

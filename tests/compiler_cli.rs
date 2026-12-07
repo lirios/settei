@@ -7,7 +7,7 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
-use settei::schema::{CompiledSchemas, COMPILED_FILE_NAME};
+use settei::schema::{COMPILED_FILE_NAME, CompiledSchemas};
 use settei::value::Value;
 
 fn run(args: &[&str]) -> Output {
@@ -27,7 +27,7 @@ fn text(path: &Path) -> &str {
 }
 
 const GOOD: &str = r#"<schemalist><schema id="org.good" path="/org/good/">
-  <key name="n" type="i"><default>1</default></key></schema></schemalist>"#;
+  <key name="n" type="int"><default>1</default></key></schema></schemalist>"#;
 
 #[test]
 fn compiles_the_sample_schemas_with_overrides() {
