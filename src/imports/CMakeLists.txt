@@ -55,7 +55,7 @@ if(QML_RUNTIME)
     )
 endif()
 
-set(_install_dir "${QML_INSTALL_DIR}/Liri/Settei")
+set(_install_dir "${CMAKE_INSTALL_FULL_QMLDIR}/Liri/Settei")
 install(TARGETS setteiqml setteiqmlplugin
     LIBRARY DESTINATION "${_install_dir}"
     RUNTIME DESTINATION "${_install_dir}"

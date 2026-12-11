@@ -16,11 +16,12 @@ jobs:
     steps:
       - name: Install build dependencies
         run: |
-          dnf install -y cargo rustfmt clippy cmake ninja-build gcc-c++ pkgconf-pkg-config \
+          dnf install -y git cargo rustfmt clippy cmake ninja-build gcc-c++ pkgconf-pkg-config \
             qt6-qtbase-devel qt6-qtdeclarative-devel dbus-daemon dconf
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          submodules: true
       - name: Check formatting
         run: cargo fmt --check
       - name: Lint
