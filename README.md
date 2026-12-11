@@ -28,6 +28,14 @@ cmake --build build --target run-example
 
 Set `QMAKE` if cargo should use a Qt other than the `qmake6` on `PATH`.
 
+The C++ bridge is the `qml` feature, which is on by default. A Rust program
+that only reads and writes settings can turn it off, and then needs no Qt to
+build and does not link against it:
+
+```toml
+settei = { git = "https://github.com/lirios/settei.git", default-features = false }
+```
+
 Both builds fail if a schema or override in `examples/qmlapp/schemas` is invalid, or if a
 `Settings` block under `examples/qmlapp/qml` names an unknown schema or declares
 properties.

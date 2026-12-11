@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Validates `examples/qmlapp/schemas` and `examples/qmlapp/qml`, writes the embedded `settei-schemas.compiled`,
-//! and builds the C++ side of the bridge.
+//! and, with the `qml` feature, builds the C++ side of the bridge.
 //!
 //! Environment:
 //! - `QMAKE`: the Qt 6 qmake to use (default: `qmake6`, then `qmake`).
@@ -23,6 +23,7 @@ mod value;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(feature = "qml")]
 use std::process::Command;
 
 fn main() {
@@ -53,7 +54,9 @@ fn run() -> Result<(), String> {
     let data = compiled.to_bytes().map_err(|e| e.to_string())?;
     fs::write(out_dir.join(schema::COMPILED_FILE_NAME), data).map_err(|e| e.to_string())?;
 
-    build_bridge(&out_dir)
+    #[cfg(feature = "qml")]
+    build_bridge(&out_dir)?;
+    Ok(())
 }
 
 fn emit_rerun_directives() {
@@ -92,12 +95,14 @@ fn emit_tree(dir: &Path) {
     }
 }
 
+#[cfg(feature = "qml")]
 struct Qt {
     headers: PathBuf,
     libs: PathBuf,
     tool_dirs: Vec<PathBuf>,
 }
 
+#[cfg(feature = "qml")]
 impl Qt {
     fn find() -> Result<Self, String> {
         let candidates = match env::var("QMAKE") {
@@ -151,12 +156,13 @@ impl Qt {
     }
 }
 
+#[cfg(feature = "qml")]
 fn build_bridge(out_dir: &Path) -> Result<(), String> {
     let external = env::var("SETTEI_EXTERNAL_CPP").is_ok_and(|v| v == "1");
     let qt = Qt::find()?;
     let modules = ["QtCore", "QtGui", "QtQml", "QtQmlIntegration"];
 
-    let mut build = cxx_build::bridge("src/settei/lib.rs");
+    let mut build = cxx_build::bridge("src/settei/bridge.rs");
     build
         .std("c++17")
         .include("src/imports")
