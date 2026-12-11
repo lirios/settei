@@ -3,7 +3,7 @@
 
 #include "settei.h"
 
-#include "settei/src/settei/lib.rs.h"
+#include "settei/src/settei/bridge.rs.h"
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QLocale>
