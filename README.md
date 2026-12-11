@@ -10,7 +10,7 @@ environment variables, compiled schema format and schema search path.
 
 ## Requirements
 
-- Qt 6.5 or newer, Rust 1.92 or newer, CMake 3.22 or newer
+- Qt 6.5 or newer, Rust 1.92 or newer, CMake 3.25 or newer
 - Linux: dconf (`dconf-service`) to store settings
 
 ## Build and test
@@ -19,6 +19,7 @@ environment variables, compiled schema format and schema search path.
 cargo build                 # library, settei-compile-schemas and the C++ bridge
 cargo test                  # unit and integration tests
 
+git submodule update --init # CMake modules in cmake-shared
 cmake -S . -B build -G Ninja
 cmake --build build         # the QML module, under build/qml
 ctest --test-dir build --output-on-failure
