@@ -6,6 +6,7 @@ path = [
     ".gitmodules",
     "Cargo.lock",
     "GLOSSARY.md",
+    "docs/**",
     "README.md",
     "rustfmt.toml",
 ]
