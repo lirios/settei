@@ -109,6 +109,10 @@ settei-compile-schemas [--targetdir DIR] [--strict] [--dry-run] [--qml-dir DIR] 
 
 Without `--strict`, an invalid file or override entry is skipped with a warning.
 
+Schemas may share a `path`, which GLib allows too: a renamed schema keeps its
+users' values. They then share every stored value of the same key name, so
+Settei, unlike GLib, warns about it, or fails with `--strict`.
+
 At run time `settei-schemas.compiled` is looked for in `SETTEI_SCHEMA_DIR`, then
 in `settei/schemas` under the user and system data directories, with the
 schemas built into the library as the fallback. The compiler refuses to

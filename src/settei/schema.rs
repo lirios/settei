@@ -6,6 +6,7 @@
 //!
 //! This module is also compiled into `build.rs`.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Read, Write};
@@ -320,7 +321,17 @@ impl CompiledSchemas {
 
         for (path, document) in documents {
             match build_schemas(document, &enums, &compiled.schemas) {
-                Ok(schemas) => compiled.schemas.extend(schemas),
+                Ok(schemas) => {
+                    for message in shared_paths(&schemas, &compiled.schemas) {
+                        if strict {
+                            return Err(invalid(path, message));
+                        }
+                        compiled
+                            .warnings
+                            .push(format!("{}: {message}", path.display()));
+                    }
+                    compiled.schemas.extend(schemas);
+                }
                 Err(message) if strict => return Err(invalid(path, message)),
                 Err(message) => compiled
                     .warnings
@@ -740,6 +751,34 @@ fn build_schemas(
         schemas.insert(id.clone(), Schema { id, path, keys });
     }
     Ok(schemas)
+}
+
+/// Describes each new schema whose path is already used by another one.
+/// GLib allows this (a renamed schema keeps its users' values), but the
+/// schemas then share every stored value of the same key name.
+fn shared_paths(
+    new: &BTreeMap<String, Schema>,
+    existing: &BTreeMap<String, Schema>,
+) -> Vec<String> {
+    let mut owners = BTreeMap::new();
+    for schema in existing.values() {
+        owners.entry(&schema.path).or_insert(&schema.id);
+    }
+    let mut messages = Vec::new();
+    for schema in new.values() {
+        match owners.entry(&schema.path) {
+            Entry::Occupied(owner) => messages.push(format!(
+                "schemas '{}' and '{}' share the path '{}'; they share every stored value of the same key name",
+                owner.get(),
+                schema.id,
+                schema.path
+            )),
+            Entry::Vacant(slot) => {
+                slot.insert(&schema.id);
+            }
+        }
+    }
+    messages
 }
 
 /// Summaries and descriptions: XML indentation is not part of
@@ -1216,6 +1255,54 @@ mod tests {
         assert!(compiled.schemas.contains_key("org.test"));
         assert_eq!(compiled.warnings.len(), 1);
         assert!(CompiledSchemas::from_xml_sources(&sources, true).is_err());
+    }
+
+    fn two_schemas(path_a: &str, path_b: &str) -> [(PathBuf, String); 2] {
+        let schema = |id: &str, path: &str| {
+            format!(r#"<schemalist><schema id="{id}" path="{path}"/></schemalist>"#)
+        };
+        [
+            (PathBuf::from("a.settei.xml"), schema("org.a", path_a)),
+            (PathBuf::from("b.settei.xml"), schema("org.b", path_b)),
+        ]
+    }
+
+    #[test]
+    fn warns_when_schemas_share_a_path() {
+        let sources = two_schemas("/org/shared/", "/org/shared/");
+        let compiled = CompiledSchemas::from_xml_sources(&sources, false).unwrap();
+        assert!(compiled.schemas.contains_key("org.a"));
+        assert!(compiled.schemas.contains_key("org.b"));
+        assert_eq!(compiled.warnings.len(), 1);
+        let warning = &compiled.warnings[0];
+        for part in ["org.a", "org.b", "/org/shared/"] {
+            assert!(warning.contains(part), "{warning}");
+        }
+    }
+
+    #[test]
+    fn rejects_shared_paths_in_strict_mode() {
+        let sources = two_schemas("/org/shared/", "/org/shared/");
+        let error = CompiledSchemas::from_xml_sources(&sources, true).unwrap_err();
+        assert!(error.to_string().contains("/org/shared/"), "{error}");
+    }
+
+    #[test]
+    fn warns_about_a_shared_path_within_one_file() {
+        let xml = r#"<schemalist>
+  <schema id="org.a" path="/org/shared/"/>
+  <schema id="org.b" path="/org/shared/"/>
+</schemalist>"#;
+        assert_eq!(compile(xml, false).unwrap().warnings.len(), 1);
+        assert!(compile(xml, true).is_err());
+    }
+
+    #[test]
+    fn distinct_paths_do_not_warn() {
+        let sources = two_schemas("/org/a/", "/org/b/");
+        let compiled = CompiledSchemas::from_xml_sources(&sources, true).unwrap();
+        assert_eq!(compiled.schemas.len(), 2);
+        assert!(compiled.warnings.is_empty());
     }
 
     #[test]
