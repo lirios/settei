@@ -5,6 +5,7 @@ path = [
     ".gitignore",
     ".gitmodules",
     "Cargo.lock",
+    "GLOSSARY.md",
     "README.md",
     "rustfmt.toml",
 ]
