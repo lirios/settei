@@ -15,9 +15,11 @@ project(Settei
 )
 
 ## Add some paths to check for CMake modules:
-list(APPEND CMAKE_MODULE_PATH
-    "${CMAKE_CURRENT_SOURCE_DIR}/cmake-shared"
-)
+if(PROJECT_IS_TOP_LEVEL)
+    list(APPEND CMAKE_MODULE_PATH
+        "${CMAKE_CURRENT_LIST_DIR}/cmake-shared"
+    )
+endif()
 
 # -- Options ------------------------------------------------------------------
 
@@ -50,14 +52,11 @@ qt_standard_project_setup(REQUIRES 6.5)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOMOC_PATH_PREFIX ON)
 
-# -- QML module ---------------------------------------------------------------
+# -- Subdirectories -----------------------------------------------------------
 
 # Defines the cargo target and library path that src/imports/ uses.
 add_subdirectory(src/compile-schemas)
 add_subdirectory(src/imports)
-
-# -- Tests --------------------------------------------------------------------
-
 if(SETTEI_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests/qml_module)
