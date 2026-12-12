@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: 2026 Pier Luigi Fiorini
 # SPDX-License-Identifier: CC0-1.0
 
-# Builds the Liri.Settei QML module: cargo builds the Rust core and the
-# cxx glue as a static library, CMake builds the Qt side and links the plugin.
-# The settei-compile-schemas tool is built by the same cargo invocation and
-# installed too. Works stand-alone or through add_subdirectory().
+# Builds the Liri.Settei QML module: cargo builds the library, whose qml feature
+# holds the module of src/imports, and CMake links it into the plugin. The settei-compile-schemas
+# tool is built by the same cargo invocation and installed too. Works
+# stand-alone or through add_subdirectory().
 
 cmake_minimum_required(VERSION 3.25)
 
@@ -48,16 +48,12 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Qml Quick)
 find_package(Threads REQUIRED)
 qt_standard_project_setup(REQUIRES 6.5)
 
-## Enable Qt features:
-set(CMAKE_AUTOMOC ON)
-set(CMAKE_AUTOMOC_PATH_PREFIX ON)
-
 # -- Subdirectories -----------------------------------------------------------
 
-# Defines the cargo target and library path that src/imports/ uses.
+# Defines the cargo target and directories that src/imports/ uses.
 add_subdirectory(src/compile-schemas)
 add_subdirectory(src/imports)
 if(SETTEI_BUILD_TESTS)
     enable_testing()
-    add_subdirectory(tests/qml_module)
+    add_subdirectory(tests/qml)
 endif()

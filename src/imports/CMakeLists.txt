@@ -1,46 +1,70 @@
 # SPDX-FileCopyrightText: 2026 Pier Luigi Fiorini
 # SPDX-License-Identifier: CC0-1.0
 
+# Links the plugin from the static library that cargo builds, because a Rust
+# cdylib hides the two symbols Qt looks for.
+
 set(_qml_output_dir "${PROJECT_BINARY_DIR}/qml/Liri/Settei")
 
-qt_add_qml_module(setteiqml
-    URI Liri.Settei
-    VERSION 1.0
-    OUTPUT_DIRECTORY "${_qml_output_dir}"
-    SOURCES
-        settei.h
-        settei.cpp
-)
-add_dependencies(setteiqml settei_cargo)
-set_target_properties(setteiqml PROPERTIES
+# CMake wants a source to link a library
+set(_source "${CMAKE_CURRENT_BINARY_DIR}/setteiqmlplugin.cpp")
+file(WRITE "${_source}" "// The code is in ${_rust_library}\n")
+
+add_library(setteiqmlplugin MODULE "${_source}")
+set_target_properties(setteiqmlplugin PROPERTIES
+    OUTPUT_NAME Liri_Settei
+    AUTOMOC OFF
+    AUTOUIC OFF
+    AUTORCC OFF
     LIBRARY_OUTPUT_DIRECTORY "${_qml_output_dir}"
     RUNTIME_OUTPUT_DIRECTORY "${_qml_output_dir}"
+    LINK_DEPENDS "${_rust_library}"
 )
-
-target_include_directories(setteiqml PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}"
-    # cxx-build publishes the generated headers here.
-    "${_cargo_target_dir}/cxxbridge"
-)
-
-target_link_libraries(setteiqml
-    PUBLIC
-        Qt6::Core
-        Qt6::Gui
-        Qt6::Qml
-        Qt6::Quick
-    PRIVATE
-        "${_rust_library}"
-        Threads::Threads
-        ${CMAKE_DL_LIBS}
-)
+# Qt names plugins without a prefix on Windows only
 if(WIN32)
-    target_link_libraries(setteiqml PRIVATE advapi32 bcrypt ntdll userenv ws2_32)
-elseif(APPLE)
-    target_link_libraries(setteiqml PRIVATE
-        "-framework CoreFoundation" "-framework CoreServices" iconv)
+    set_target_properties(setteiqmlplugin PROPERTIES PREFIX "")
 endif()
-set_property(TARGET setteiqml APPEND PROPERTY LINK_DEPENDS "${_rust_library}")
+target_link_libraries(setteiqmlplugin PRIVATE
+    # Cargo bundled the C++ side of cxx-qt into the archive, which nothing else
+    # references
+    "$<LINK_LIBRARY:WHOLE_ARCHIVE,${_rust_library}>"
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Qml
+    Threads::Threads
+    ${CMAKE_DL_LIBS}
+)
+add_dependencies(setteiqmlplugin settei_cargo)
+
+# Only the plugin entry points are visible, not everything in the archive
+if(APPLE)
+    target_link_libraries(setteiqmlplugin PRIVATE
+        "-framework CoreFoundation" "-framework CoreServices" iconv)
+    target_link_options(setteiqmlplugin PRIVATE
+        "LINKER:-exported_symbol,_qt_plugin_instance"
+        "LINKER:-exported_symbol,_qt_plugin_query_metadata_v2")
+elseif(WIN32)
+    target_link_libraries(setteiqmlplugin PRIVATE advapi32 bcrypt ntdll userenv ws2_32)
+else()
+    set(_version_script "${CMAKE_CURRENT_BINARY_DIR}/setteiqmlplugin.map")
+    file(WRITE "${_version_script}"
+        "{ global: qt_plugin_instance; qt_plugin_query_metadata_v2; local: *; };\n")
+    target_link_libraries(setteiqmlplugin PRIVATE m)
+    target_link_options(setteiqmlplugin PRIVATE
+        "LINKER:--version-script=${_version_script}"
+        # A module would otherwise link with symbols missing, and fail to load
+        "LINKER:--no-undefined")
+    set_property(TARGET setteiqmlplugin APPEND PROPERTY LINK_DEPENDS "${_version_script}")
+endif()
+
+add_custom_command(TARGET setteiqmlplugin POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${_qml_export_dir}/qmldir" "${_qml_output_dir}"
+    COMMAND "${CMAKE_COMMAND}"
+        "-DINPUT=${_qml_export_dir}/plugin.qmltypes"
+        "-DOUTPUT=${_qml_output_dir}/plugin.qmltypes"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/FixQmlTypes.cmake"
+    VERBATIM
+)
 
 # -- Example ------------------------------------------------------------------
 
@@ -56,12 +80,9 @@ if(QML_RUNTIME)
 endif()
 
 set(_install_dir "${CMAKE_INSTALL_FULL_QMLDIR}/Liri/Settei")
-install(TARGETS setteiqml setteiqmlplugin
+install(TARGETS setteiqmlplugin
     LIBRARY DESTINATION "${_install_dir}"
     RUNTIME DESTINATION "${_install_dir}"
-    ARCHIVE DESTINATION "${_install_dir}"
 )
-install(FILES "${_qml_output_dir}/qmldir" "${_qml_output_dir}/setteiqml.qmltypes"
+install(FILES "${_qml_output_dir}/qmldir" "${_qml_output_dir}/plugin.qmltypes"
     DESTINATION "${_install_dir}")
-set_target_properties(setteiqmlplugin PROPERTIES INSTALL_RPATH
-    "$<IF:$<BOOL:${APPLE}>,@loader_path,$ORIGIN>")

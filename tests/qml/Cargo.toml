@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: 2026 Pier Luigi Fiorini
+# SPDX-License-Identifier: CC0-1.0
+
+# What QML sees of Liri.Settei. It needs the built module, so CTest runs it;
+# `cargo test` here skips the tests otherwise.
+[package]
+name = "settei-qml-tests"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.92"
+license = "GPL-3.0-or-later"
+publish = false
+
+# A QML engine that the tests drive
+[lib]
+test = false
+doctest = false
+
+# Qt wants its application on the main thread, so the tests have no harness
+
+[[test]]
+name = "settings"
+path = "settings.rs"
+harness = false
+
+[[test]]
+name = "example"
+path = "example.rs"
+harness = false
+
+[dependencies]
+cxx = "1"
+cxx-qt = "0.10"
+cxx-qt-lib = { version = "0.10", features = ["qt_gui", "qt_qml"] }
+
+[build-dependencies]
+cxx-qt-build = "0.10"
+
+[dev-dependencies]
+tempfile = "3"

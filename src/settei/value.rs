@@ -3,7 +3,7 @@
 
 //! Setting types and values, and the plain text form they take in schemas.
 //!
-//! This is the Qt-free model of what C++ sees as a `QVariant`.
+//! This is the Qt-free model of what QML sees as a `QVariant`.
 
 use std::cmp::Ordering;
 use std::fmt;
@@ -229,6 +229,22 @@ mod tests {
         ];
         for (ty, text, expected) in cases {
             assert_eq!(Value::parse(ty, text), Ok(expected), "{text}");
+        }
+    }
+
+    #[test]
+    fn integers_are_range_checked_for_their_type() {
+        assert_eq!(
+            Value::from_integer(ValueType::Uint32, 7),
+            Some(Value::Uint32(7))
+        );
+        for (ty, n) in [
+            (ValueType::Uint32, -1),
+            (ValueType::Int32, i128::from(i64::MAX)),
+            (ValueType::Int64, i128::from(u64::MAX)),
+            (ValueType::String, 1),
+        ] {
+            assert_eq!(Value::from_integer(ty, n), None, "{n}");
         }
     }
 

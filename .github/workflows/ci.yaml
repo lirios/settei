@@ -23,9 +23,9 @@ jobs:
           persist-credentials: false
           submodules: true
       - name: Check formatting
-        run: cargo fmt --check
+        run: cargo fmt --all --check
       - name: Lint
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test the Rust crate
         run: cargo test
       - name: Build the QML module

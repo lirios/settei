@@ -10,13 +10,14 @@ environment variables, compiled schema format and schema search path.
 
 ## Requirements
 
-- Qt 6.5 or newer, Rust 1.92 or newer, CMake 3.25 or newer
+- Rust 1.92 or newer
+- For the QML module (the `qml` feature): Qt 6.5 or newer and CMake 3.25 or newer
 - Linux: dconf (`dconf-service`) to store settings
 
 ## Build and test
 
 ```sh
-cargo build                 # library, settei-compile-schemas and the C++ bridge
+cargo build                 # library, settei-compile-schemas and the QML module's code
 cargo test                  # unit and integration tests
 
 git submodule update --init # CMake modules in cmake-shared
@@ -28,9 +29,14 @@ cmake --build build --target run-example
 
 Set `QMAKE` if cargo should use a Qt other than the `qmake6` on `PATH`.
 
-The C++ bridge is the `qml` feature, which is on by default. A Rust program
-that only reads and writes settings can turn it off, and then needs no Qt to
-build and does not link against it:
+The QML module is written in Rust with
+[cxx-qt](https://github.com/KDAB/cxx-qt), in `src/imports`, and CMake links it
+into a Qt plugin. Its tests are in Rust too (`tests/qml`): `ctest` runs them with
+cargo against the built plugin.
+
+The module is the `qml` feature, which is on by default. A Rust program that only
+reads and writes settings can turn it off, and then needs no Qt to build and does
+not link against it:
 
 ```toml
 settei = { git = "https://github.com/lirios/settei.git", default-features = false }
