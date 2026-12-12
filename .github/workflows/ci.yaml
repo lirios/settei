@@ -16,7 +16,7 @@ jobs:
     steps:
       - name: Install build dependencies
         run: |
-          dnf install -y git cargo rustfmt clippy cmake ninja-build gcc-c++ pkgconf-pkg-config \
+          dnf install -y git cargo rustfmt clippy cmake ninja-build gcc-c++ pkgconf-pkg-config mold \
             qt6-qtbase-devel qt6-qtdeclarative-devel dbus-daemon dconf
       - uses: actions/checkout@v7
         with:
