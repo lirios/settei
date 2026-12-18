@@ -11,6 +11,8 @@ fn main() {
         CxxQtBuilder::new()
             .qt_module("Gui")
             .qt_module("Qml")
+            // QtQml needs it on macOS
+            .qt_module("Network")
             .file("src/lib.rs")
             // GCC 16 flags a pattern in Qt's own headers, which we can't fix
             .cc_builder(|cc| {

@@ -108,6 +108,8 @@ fn build_qml_module() {
         .crate_include_root(Some("src/imports".to_owned()))
         .qt_module("Gui")
         .qt_module("Qml")
+        // QtQml needs it on macOS
+        .qt_module("Network")
         .file("src/imports/settings.rs")
         .cc_builder(|cc| {
             // GCC 16 flags a pattern in Qt's own headers, which we can't fix
