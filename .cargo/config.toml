@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Pier Luigi Fiorini
+# SPDX-License-Identifier: CC0-1.0
+
+[alias]
+xtask = "run --quiet --package xtask --"

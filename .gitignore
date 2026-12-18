@@ -1,3 +1,4 @@
 target/
+# Left by older, CMake based, builds; cargo must not walk into it
 build/
 .qmlls.ini

@@ -9,19 +9,14 @@ rust-version = "1.92"
 description = "Settings storage for Qt 6 QML applications, with a declarative QML module"
 license = "GPL-3.0-or-later"
 publish = false
-# cxx-build leaves a symlink back to the crate under the CMake build tree.
-exclude = ["/build"]
-
 [workspace]
-members = [".", "tests/qml"]
-# The QML tests need the module built by CMake, which runs them
+members = [".", "src/plugin", "tests/qml", "xtask"]
+# The plugin, its tests and xtask are built and run through `cargo xtask`
 default-members = ["."]
 
 [lib]
 name = "settei"
 path = "src/settei/lib.rs"
-# CMake links the static library into the QML plugin
-crate-type = ["rlib", "staticlib"]
 
 [[bin]]
 name = "settei-compile-schemas"

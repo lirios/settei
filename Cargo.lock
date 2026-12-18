@@ -1134,6 +1134,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "settei-qml"
+version = "0.1.0"
+dependencies = [
+ "cxx-qt",
+ "settei",
+]
+
+[[package]]
 name = "settei-qml-tests"
 version = "0.1.0"
 dependencies = [
@@ -1530,6 +1538,13 @@ checksum = "7d6f32a0ff4a9f6f01231eb2059cc85479330739333e0e58cadf03b6af2cca10"
 dependencies = [
  "cfg-if",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "xtask"
+version = "0.1.0"
+dependencies = [
+ "clap",
 ]
 
 [[package]]

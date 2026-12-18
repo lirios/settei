@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Pier Luigi Fiorini
 # SPDX-License-Identifier: CC0-1.0
 
-# What QML sees of Liri.Settei. It needs the built module, so CTest runs it;
-# `cargo test` here skips the tests otherwise.
+# What QML sees of Liri.Settei. It needs the built module, so `cargo xtask test`
+# runs it; `cargo test` here skips the tests otherwise.
 [package]
 name = "settei-qml-tests"
 version = "0.1.0"

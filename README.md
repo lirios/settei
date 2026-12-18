@@ -15,21 +15,19 @@ environment variables, compiled schema format and schema search path.
 
 For the QML module (the `qml` feature, on by default):
 
-- Qt 6.5 or newer
-- CMake 3.25 or newer
-- [cmake-shared](https://github.com/lirios/cmake-shared), included as a git submodule
+- Qt 6.5 or newer, with a C++ compiler
 
 ## Installation
 
 ```sh
-git submodule update --init
-cmake -S . -B build -G Ninja -DCMAKE_INSTALL_PREFIX=/path/to/prefix
-cmake --build build
-cmake --install build # use sudo if necessary
+cargo xtask build
+cargo xtask install --no-build --prefix /path/to/prefix # use sudo if necessary
 ```
 
-Replace `/path/to/prefix` with your installation prefix. Set `QMAKE` if cargo
-should use a Qt other than the `qmake6` on `PATH`.
+Replace `/path/to/prefix` with your installation prefix, `/usr/local` if
+omitted. The `PREFIX` environment variable can be used instead of `--prefix`.
+Set `QMAKE` if cargo should use a Qt other than the `qmake6` on `PATH`.
+See [installing](docs/building.md#installing) for the paths and other options.
 
 A Rust program that only reads and writes settings does not need Qt. Use cargo
 and turn the `qml` feature off:
@@ -38,7 +36,8 @@ and turn the `qml` feature off:
 settei = { git = "https://github.com/lirios/settei.git", default-features = false }
 ```
 
-To install the schema compiler: `cargo install --path .`
+To install the schema compiler alone, without Qt:
+`cargo install --path . --no-default-features`
 
 ## Documentation
 

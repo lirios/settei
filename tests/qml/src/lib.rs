@@ -83,7 +83,7 @@ const ROOT: &str = r#"
 pub fn module_dir() -> Option<PathBuf> {
     let dir = std::env::var_os("SETTEI_QML_DIR").map(PathBuf::from);
     if dir.is_none() {
-        eprintln!("Skipped: it needs the built QML module, run it with ctest");
+        eprintln!("Skipped: it needs the built QML module, run it with cargo xtask test");
     }
     dir
 }

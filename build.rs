@@ -109,9 +109,15 @@ fn build_qml_module() {
         .qt_module("Gui")
         .qt_module("Qml")
         .file("src/imports/settings.rs")
-        // GCC 16 flags a pattern in Qt's own headers, which we can't fix
         .cc_builder(|cc| {
+            // GCC 16 flags a pattern in Qt's own headers, which we can't fix
             cc.flag_if_supported("-Wno-sfinae-incomplete");
+            // src/plugin exports these under their own names
+            cc.define("qt_plugin_instance", "settei_qt_plugin_instance");
+            cc.define(
+                "qt_plugin_query_metadata_v2",
+                "settei_qt_plugin_query_metadata_v2",
+            );
         })
         .build();
     }

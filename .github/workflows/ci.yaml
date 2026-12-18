@@ -16,12 +16,11 @@ jobs:
     steps:
       - name: Install build dependencies
         run: |
-          dnf install -y git cargo rustfmt clippy cmake ninja-build gcc-c++ pkgconf-pkg-config mold \
+          dnf install -y git cargo rustfmt clippy gcc-c++ pkgconf-pkg-config mold \
             qt6-qtbase-devel qt6-qtdeclarative-devel dbus-daemon dconf
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          submodules: true
       - name: Check formatting
         run: cargo fmt --all --check
       - name: Lint
@@ -29,8 +28,6 @@ jobs:
       - name: Test the Rust crate
         run: cargo test
       - name: Build the QML module
-        run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build
+        run: cargo xtask build
       - name: Test the QML module
-        run: ctest --test-dir build --output-on-failure
+        run: cargo xtask test

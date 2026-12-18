@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: 2026 Pier Luigi Fiorini
+# SPDX-License-Identifier: CC0-1.0
+
+# The Qt plugin of the Liri.Settei QML module, which is the `qml` feature of the
+# settei crate. It is a crate of its own because a cdylib target of settei would
+# also be built for every program that depends on it. `cargo xtask` assembles
+# the module around it.
+[package]
+name = "settei-qml"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.92"
+license = "GPL-3.0-or-later"
+publish = false
+
+# Qt names the plugin after the module
+[lib]
+name = "Liri_Settei"
+path = "lib.rs"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[dependencies]
+cxx-qt = "0.10"
+settei = { path = "../..", features = ["qml"] }

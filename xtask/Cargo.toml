@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 Pier Luigi Fiorini
+# SPDX-License-Identifier: CC0-1.0
+
+# `cargo xtask`: what cargo alone does not do for the QML module
+[package]
+name = "xtask"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.92"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+clap = { version = "4.5", features = ["derive", "env"] }
